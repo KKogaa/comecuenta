@@ -1,34 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# comecuenta
 
-## Getting Started
+Restaurantes en Perú con descuento para tu **cuenta sueldo BCP o Scotiabank**. Muestra por defecto las
+promos que valen hoy y se puede filtrar por banco, ciudad, nivel QORE y descuento mínimo.
 
-First, run the development server:
+## Fuentes
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| Fuente | Qué trae | Cómo |
+|---|---|---|
+| BCP · QORE (Mundo Cuenta Sueldo) | ~240 restaurantes, descuento según nivel QORE | `beneficios-qore.json` de viabcp.com + ficha de cada promo para las condiciones |
+| BCP · Tarjetas | Promos de tarjeta que **aceptan débito BCP** | `beneficios-tarjeta.json`, filtrado por tarjetas `debito-*` |
+| Scotiabank · Promociones | Promos públicas de scotiabank.com.pe (hoy casi todas exigen crédito) | `data-promotions.json` del CDN de Scotiabank |
+| Scotiabank · Beneficios (manual) | Descuentos de cuenta sueldo de la app Scotiabank Beneficios | `data/manual.json`, a mano |
+
+Scotiabank no publica en su web los descuentos de cuenta sueldo: solo están en la app (con login). Para
+agregarlos, edita `data/manual.json` con objetos como este y corre `npm run scrape`:
+
+```json
+[
+  {
+    "nombre": "Restaurante X",
+    "descuento": "40% de dscto.",
+    "ciudades": ["Lima"],
+    "condiciones": "Válido de lunes a jueves. Tope máximo de descuento S/100.",
+    "vigenteHasta": "2026-12-31"
+  }
+]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Días, tope y porcentaje se deducen del texto si no los pones.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Flujo de datos
 
-## Learn More
+1. `.github/workflows/scrape.yml` corre todos los días a las 06:00 (Lima) y ejecuta `npm run scrape`.
+2. Si `data/promos.json` cambió, lo commitea en `main`.
+3. Vercel despliega cada push a `main`; la página es estática y lee el JSON en el build.
 
-To learn more about Next.js, take a look at the following resources:
+## Desarrollo
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm install
+npm run scrape   # refresca data/promos.json (~2 min, 4 pedidos en paralelo)
+npm run dev
+npm run typecheck && npm run test && npm run lint
+```

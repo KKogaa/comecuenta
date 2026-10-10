@@ -1,1 +1,51 @@
 @import "tailwindcss";
+
+:root {
+  --fondo: #f7f5f2;
+  --panel: #ffffff;
+  --borde: #e4e0da;
+  --texto: #1d1b18;
+  --tenue: #6b655d;
+  --acento: #c2410c;
+  --sobre-acento: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #151412;
+    --panel: #1e1c1a;
+    --borde: #34312d;
+    --texto: #f1ede7;
+    --tenue: #a39d94;
+    --acento: #fb923c;
+    --sobre-acento: #1d1b18;
+  }
+}
+
+@theme inline {
+  --color-fondo: var(--fondo);
+  --color-panel: var(--panel);
+  --color-borde: var(--borde);
+  --color-texto: var(--texto);
+  --color-tenue: var(--tenue);
+  --color-acento: var(--acento);
+  --color-sobre-acento: var(--sobre-acento);
+}
+
+body {
+  background: var(--fondo);
+  color: var(--texto);
+}
+
+@layer components {
+  .campo {
+    @apply flex flex-col gap-1 text-sm;
+  }
+  .campo > span {
+    @apply font-medium text-tenue;
+  }
+  .campo input,
+  .campo select {
+    @apply rounded-lg border border-borde bg-fondo px-3 py-2 text-texto outline-none focus:border-acento;
+  }
+}
