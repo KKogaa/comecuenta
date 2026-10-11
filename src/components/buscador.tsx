@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { ciudadesDe, describirDias, diaEnLima, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@/lib/filtros";
+import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@/lib/filtros";
 import type { Banco, Promo } from "@/lib/tipos";
 
 type EleccionDia = "hoy" | "cualquiera" | number;
@@ -124,14 +124,14 @@ export function Buscador({ promos }: { promos: Promo[] }) {
 
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {resultado.map((p) => (
-          <Tarjeta key={p.id} promo={p} />
+          <Tarjeta key={p.id} promo={p} ciudad={ciudad} />
         ))}
       </ul>
     </div>
   );
 }
 
-function Tarjeta({ promo: p }: { promo: Promo }) {
+function Tarjeta({ promo: p, ciudad }: { promo: Promo; ciudad: string }) {
   const usoUnico = /un solo uso/i.test(p.condiciones);
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-borde bg-panel">
@@ -177,13 +177,23 @@ function Tarjeta({ promo: p }: { promo: Promo }) {
           </details>
         )}
 
-        <div className="mt-auto flex items-center justify-between pt-2 text-xs text-tenue">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-2 text-xs text-tenue">
           <span>{p.vigenteHasta ? `Hasta el ${formatearFecha(p.vigenteHasta)}` : "Vigencia: ver banco"}</span>
-          {p.url && (
-            <a href={p.url} target="_blank" rel="noreferrer" className="font-medium text-acento hover:underline">
-              Ver en {p.banco} ↗
+          <span className="flex gap-3">
+            <a
+              href={enlaceMapa(p, ciudad)}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-acento hover:underline"
+            >
+              Locales en Maps ↗
             </a>
-          )}
+            {p.url && (
+              <a href={p.url} target="_blank" rel="noreferrer" className="font-medium text-acento hover:underline">
+                Ver en {p.banco} ↗
+              </a>
+            )}
+          </span>
         </div>
       </div>
     </li>

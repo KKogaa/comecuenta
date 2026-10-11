@@ -10,13 +10,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # comecuenta
 
-Buscador de restaurantes con descuento para cuenta sueldo BCP (QORE) y Scotiabank. Next.js 16 estatico,
-sin base de datos: los datos viven en `data/promos.json`. Lee el README para fuentes y flujo de datos.
+Buscador de restaurantes con descuento para cuenta sueldo BCP (QORE) y Scotiabank. Next.js 16 estatico;
+los datos viven en SQLite (`data/promos.db`, via `src/lib/db.ts` con `@libsql/client`, listo para Turso)
+y la pagina los lee en el build. Lee el README para fuentes y flujo de datos.
 
 ## Convenciones
 
 - **UI, codigo y comentarios en espanol** (es-PE), sin tildes en identificadores. Igual que inquilink.
-- **El scraper es la unica fuente de `data/promos.json`.** No lo edites a mano: las promos manuales van
+- **El scraper es la unica fuente de `data/promos.db`.** No lo edites a mano: las promos manuales van
   en `data/manual.json` y el scraper las mezcla.
 - **Parseo de textos libres en `src/lib/parseo.ts`, filtros en `src/lib/filtros.ts`**, ambos puros y con
   pruebas. Cada caso real que se lea mal se agrega como prueba antes de tocar la regex.

@@ -1,10 +1,11 @@
-// Descarga las promos de restaurantes de BCP y Scotiabank y escribe data/promos.json.
+// Descarga las promos de restaurantes de BCP y Scotiabank y las guarda en data/promos.db (SQLite).
 // Corre a diario en GitHub Actions (.github/workflows/scrape.yml); tambien a mano con `npm run scrape`.
 import { execFile } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { Datos, Promo } from "../src/lib/tipos";
+import { guardarDatos, leerDatos } from "../src/lib/db";
+import type { Promo } from "../src/lib/tipos";
 import {
   extraerCondiciones,
   fechaISO,
@@ -17,10 +18,17 @@ import {
 const BCP = "https://www.viabcp.com";
 const FEED_BCP = `${BCP}/wcm/connect/resources/data/beneficios-tc`;
 const SCOTIA_CDN = "https://cdn.aglty.io/scotiabank-peru/";
+// API privada del app Scotiabank Beneficios ("Quiero"), ver scotia-re/NOTAS-API.md.
+const SCOTIA_WS = "https://beneficios.scotiabank.com.pe/quieroWS/";
 const UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 comecuenta/0.1";
 
 const RAIZ = process.cwd();
+
+// Carga .env local (gitignored) si existe; en CI las vars ya vienen del entorno.
+try {
+  process.loadEnvFile(join(RAIZ, ".env"));
+} catch {}
 const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Lima" });
 
 interface Respuesta {
@@ -32,28 +40,38 @@ interface Respuesta {
 const execFileP = promisify(execFile);
 
 // Usamos curl y no fetch: el WAF del BCP rechaza (403) la huella TLS del cliente HTTP de Node.
-async function pedir(url: string): Promise<Respuesta> {
-  const { stdout } = await execFileP(
-    "curl",
-    ["-sL", "--compressed", "--max-time", "30", "-A", UA, "-H", "Accept-Language: es-PE,es", "-w", "\n%{http_code}", url],
-    { maxBuffer: 20 * 1024 * 1024 },
-  );
+interface Opciones {
+  metodo?: "GET" | "POST";
+  cuerpo?: string;
+  token?: string;
+}
+
+async function pedir(url: string, opciones: Opciones = {}): Promise<Respuesta> {
+  const args = ["-sL", "--compressed", "--max-time", "30", "-A", UA, "-H", "Accept-Language: es-PE,es"];
+  if (opciones.token) args.push("-H", `Authorization: Bearer ${opciones.token}`);
+  if (opciones.metodo === "POST") {
+    args.push("-X", "POST", "-H", "Content-Type: application/json; charset=UTF-8");
+    if (opciones.cuerpo) args.push("--data-binary", opciones.cuerpo);
+  }
+  args.push("-w", "\n%{http_code}", url);
+  const { stdout } = await execFileP("curl", args, { maxBuffer: 20 * 1024 * 1024 });
   const corte = stdout.lastIndexOf("\n");
   const status = Number(stdout.slice(corte + 1));
   return { ok: status >= 200 && status < 300, status, cuerpo: stdout.slice(0, corte) };
 }
 
-async function traer(url: string): Promise<Respuesta> {
+async function traer(url: string, opciones: Opciones = {}): Promise<Respuesta> {
   for (let intento = 1; ; intento++) {
-    const res = await pedir(url).catch(() => ({ ok: false, status: 0, cuerpo: "" }));
-    if (res.ok || intento === 3) return res;
+    const res = await pedir(url, opciones).catch(() => ({ ok: false, status: 0, cuerpo: "" }));
+    // 401/403/409 no van a cambiar solos: no reintentamos.
+    if (res.ok || intento === 3 || [401, 403, 409].includes(res.status)) return res;
     await new Promise((r) => setTimeout(r, 1000 * intento));
   }
 }
 
-async function json<T>(url: string): Promise<T> {
-  const res = await traer(url);
-  if (!res.ok) throw new Error(`${res.status} ${url}`);
+async function json<T>(url: string, opciones: Opciones = {}): Promise<T> {
+  const res = await traer(url, opciones);
+  if (!res.ok) throw new Error(`${res.status} ${url} ${res.cuerpo.slice(0, 200)}`);
   return JSON.parse(res.cuerpo) as T;
 }
 
@@ -210,6 +228,84 @@ async function scotiabank(): Promise<Promo[]> {
     });
 }
 
+// --- Scotiabank: app Beneficios ("Quiero") via API privada -----------------------------
+
+// La API exige login por DNI con sesion unica: si el usuario abrio el app del telefono
+// hace menos de ~30 min, el login devuelve 409 y esta fuente falla (se conserva lo anterior).
+// Requiere la variable de entorno SCOTIA_DNI. Detalle de endpoints en scotia-re/NOTAS-API.md.
+
+interface RespuestaLoginScotia {
+  response?: boolean;
+  token?: string;
+  message?: string;
+}
+
+interface ComercioScotia {
+  idBeneficio: string;
+  nombreComercio: string;
+  ofertaLiteralDisponible: string;
+  categoriaComercio: string;
+  tipoComercio: string;
+  imagenBeneficio: string;
+  imagenComercio: string;
+}
+
+interface RespuestaBeneficiosScotia {
+  response: boolean;
+  comercios: { comercioOptimizado: ComercioScotia[] };
+}
+
+const capitalizar = (nombre: string) =>
+  nombre
+    .toLowerCase()
+    .replace(/\b([a-záéíóúñ])(\w*)/g, (_, a: string, b: string) => a.toUpperCase() + b);
+
+async function scotiaApp(): Promise<Promo[]> {
+  const dni = process.env.SCOTIA_DNI;
+  if (!dni) throw new Error("SCOTIA_DNI no esta configurado");
+
+  const login = await json<RespuestaLoginScotia>(`${SCOTIA_WS}auth/login`, {
+    metodo: "POST",
+    cuerpo: JSON.stringify({ numeroDocumento: dni, tipoDocumento: "0001" }),
+  });
+  if (!login.response || !login.token) throw new Error(`login scotia: ${login.message ?? "sin token"}`);
+
+  try {
+    const { comercios } = await json<RespuestaBeneficiosScotia>(
+      `${SCOTIA_WS}api/listarBeneficios?idCategoria=1&grupoDescuento=00&idCampana=0000&codigoTicket=00&departamento=99&provincia=99&distrito=99`,
+      { token: login.token },
+    );
+    return comercios.comercioOptimizado.map((c) => {
+      const oferta = c.ofertaLiteralDisponible.trim();
+      return {
+        id: `scotia-app-${c.idBeneficio}`,
+        banco: "Scotiabank",
+        programa: "Scotiabank Beneficios",
+        nombre: capitalizar(c.nombreComercio.trim()),
+        descuento: oferta,
+        porcentaje: parsePorcentaje(oferta),
+        ciudades: [],
+        dias: null,
+        topeSoles: null,
+        nivelesQore: null,
+        requisito: "Sueldo en Scotiabank · débito o crédito Scotiabank · app Scotiabank Beneficios",
+        soloCredito: false,
+        condiciones: `${oferta} · ${c.categoriaComercio} (${c.tipoComercio}) · ver app Scotiabank Beneficios`,
+        vigenteHasta: null,
+        url: null,
+        imagen: c.imagenBeneficio || c.imagenComercio || null,
+      } satisfies Promo;
+    });
+  } finally {
+    // Liberamos la sesion para no bloquear el app del telefono (sesion unica por DNI).
+    await traer(`${SCOTIA_WS}api/logout`, {
+      metodo: "POST",
+      cuerpo: JSON.stringify({ tokenSession: login.token }),
+      token: login.token,
+    }).catch(() => {});
+  }
+}
+
 // --- Cargadas a mano (app Scotiabank Beneficios) ---------------------------------------
 
 function manuales(): Promo[] {
@@ -241,9 +337,9 @@ const fuentes = [
   { nombre: "qore", prefijo: "bcp-qore-", traer: qore },
   { nombre: "tarjetasBcp", prefijo: "bcp-tc-", traer: tarjetasBcp },
   { nombre: "scotiabank", prefijo: "scotia-", traer: scotiabank },
+  { nombre: "scotiaApp", prefijo: "scotia-app-", traer: scotiaApp },
 ];
-const rutaDatos = join(RAIZ, "data", "promos.json");
-const anteriores = (JSON.parse(readFileSync(rutaDatos, "utf8")) as Datos).promos;
+const anteriores = (await leerDatos()).promos;
 const promos: Promo[] = [];
 let fallas = 0;
 
@@ -266,9 +362,8 @@ console.log(`Total: ${promos.length}, vigentes: ${vigentes.length}`);
 
 // Si todas las fuentes fallaron no pisamos los datos buenos de ayer, y el job falla para que se note.
 if (fallas === fuentes.length) {
-  console.error("Todas las fuentes fallaron; no se escribe data/promos.json");
+  console.error("Todas las fuentes fallaron; no se escribe data/promos.db");
   process.exit(1);
 }
 
-const datos: Datos = { generado: new Date().toISOString(), promos: vigentes };
-writeFileSync(rutaDatos, JSON.stringify(datos, null, 1) + "\n");
+await guardarDatos({ generado: new Date().toISOString(), promos: vigentes });

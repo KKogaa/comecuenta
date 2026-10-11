@@ -1,10 +1,9 @@
 import { Buscador } from "@/components/buscador";
-import type { Datos } from "@/lib/tipos";
-import datosCrudos from "../../data/promos.json";
+import { leerDatos } from "@/lib/db";
 
-const datos = datosCrudos as Datos;
-
-export default function Home() {
+// Se lee en el build: la pagina sigue siendo estatica.
+export default async function Home() {
+  const datos = await leerDatos();
   const generado = datos.generado
     ? new Date(datos.generado).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "long", timeStyle: "short" })
     : null;

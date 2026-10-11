@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describirDias, diaEnLima, filtrar, FILTRO_INICIAL, type Filtro } from "../filtros";
+import { describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, type Filtro } from "../filtros";
 import type { Promo } from "../tipos";
 
 const promo = (p: Partial<Promo>): Promo => ({
@@ -77,5 +77,27 @@ describe("diaEnLima", () => {
   it("usa la hora de Lima, no UTC", () => {
     // 2026-10-11 02:00 UTC es sabado 10 a las 21:00 en Lima.
     expect(diaEnLima(new Date("2026-10-11T02:00:00Z"))).toBe(6);
+  });
+});
+
+describe("enlaceMapa", () => {
+  const consulta = (url: string) => new URL(url).searchParams.get("query");
+
+  it("usa la unica ciudad de la promo", () => {
+    expect(consulta(enlaceMapa({ nombre: "La Lucha", ciudades: ["Lima"] }))).toBe("La Lucha, Lima, Perú");
+  });
+
+  it("con varias ciudades usa la del filtro, o todo el Peru si no hay filtro", () => {
+    const cadena = { nombre: "Burger King", ciudades: ["Arequipa", "Lima"] };
+    expect(consulta(enlaceMapa(cadena, "Arequipa"))).toBe("Burger King, Arequipa, Perú");
+    expect(consulta(enlaceMapa(cadena))).toBe("Burger King, Perú");
+  });
+
+  it("ignora un filtro de ciudad donde la promo no aplica", () => {
+    expect(consulta(enlaceMapa({ nombre: "Ache", ciudades: ["Lima"] }, "Cusco"))).toBe("Ache, Lima, Perú");
+  });
+
+  it("codifica caracteres especiales", () => {
+    expect(enlaceMapa({ nombre: "Pizza & Co", ciudades: [] })).toContain("Pizza%20%26%20Co");
   });
 });

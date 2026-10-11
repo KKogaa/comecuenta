@@ -57,3 +57,18 @@ export function describirDias(dias: number[] | null): string {
 export function ciudadesDe(promos: Promo[]): string[] {
   return [...new Set(promos.flatMap((p) => p.ciudades))].sort((a, b) => a.localeCompare(b, "es"));
 }
+
+/**
+ * Busqueda de Google Maps con los locales del restaurante. Usa la ciudad elegida en el filtro si la
+ * promo aplica ahi; si no, la unica ciudad de la promo; si son varias o ninguna, todo el Peru.
+ */
+export function enlaceMapa(p: Pick<Promo, "nombre" | "ciudades">, ciudadFiltro = "todas"): string {
+  const ciudad =
+    ciudadFiltro !== "todas" && p.ciudades.includes(ciudadFiltro)
+      ? ciudadFiltro
+      : p.ciudades.length === 1
+        ? p.ciudades[0]
+        : null;
+  const consulta = [p.nombre, ciudad, "Perú"].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(consulta)}`;
+}

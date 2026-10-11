@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ingenieria inversa app Scotiabank Beneficios (local, no commitear)
+/scotia-re/
