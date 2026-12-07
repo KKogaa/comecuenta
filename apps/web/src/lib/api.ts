@@ -1,16 +1,19 @@
-// Cliente de apps/api. Se llama desde el servidor de Next, asi que la URL no llega al navegador.
+// Cliente de apps/api. Se llama desde el servidor de Next, asi que no llega al navegador.
+// Si API_URL esta definida (ej. API standalone), consulta por HTTP; si no, invoca la app Hono en proceso.
+import { obtenerApp } from "@comecuenta/api/web";
 import type { Datos } from "@comecuenta/core/tipos";
-
-const API_URL = process.env.API_URL ?? "http://localhost:8787";
 
 /** Promos al momento del pedido; null si la API no responde. */
 export async function obtenerDatos(): Promise<Datos | null> {
+  const apiUrl = process.env.API_URL;
   try {
-    const res = await fetch(`${API_URL}/api/promos`, { cache: "no-store" });
+    const res = apiUrl
+      ? await fetch(`${apiUrl}/api/promos`, { cache: "no-store" })
+      : await obtenerApp().request("/api/promos");
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     return (await res.json()) as Datos;
   } catch (e) {
-    console.error(`No se pudo leer ${API_URL}/api/promos`, e);
+    console.error(`No se pudo leer ${apiUrl ?? "API interna"}/api/promos`, e);
     return null;
   }
 }

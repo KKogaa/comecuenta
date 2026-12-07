@@ -1,13 +1,27 @@
 // Base SQLite de promos (data/promos.db en la raiz del repo). La escribe apps/scraper y la lee apps/api.
 // Usamos @libsql/client para poder pasar a Turso cambiando solo la URL (TURSO_DATABASE_URL).
 import { createClient, type Client, type InStatement, type Row } from "@libsql/client";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Datos, Promo } from "./tipos";
 
 export type { Client };
 
+/** Resuelve data/promos.db tanto en workspaces locales como dentro de un bundle serverless (Vercel). */
+export function resolverRutaLocal(): string {
+  const porModulo = import.meta.dirname
+    ? join(import.meta.dirname, "..", "..", "..", "data", "promos.db")
+    : null;
+  const candidatos = [
+    ...(porModulo ? [porModulo] : []),
+    join(process.cwd(), "data", "promos.db"),
+    join(process.cwd(), "..", "..", "data", "promos.db"),
+  ];
+  return candidatos.find((ruta) => existsSync(ruta)) ?? porModulo ?? candidatos[0];
+}
+
 /** data/promos.db en la raiz del repo, sin importar desde que workspace se corra. */
-export const RUTA_LOCAL = join(import.meta.dirname, "..", "..", "..", "data", "promos.db");
+export const RUTA_LOCAL = resolverRutaLocal();
 
 const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS promos (
@@ -40,7 +54,7 @@ const COLUMNAS = [
 /** Archivo local por defecto; con TURSO_DATABASE_URL se usa Turso. */
 export function abrir(url = process.env.TURSO_DATABASE_URL): Client {
   return createClient({
-    url: url ?? `file:${RUTA_LOCAL}`,
+    url: url ?? `file:${resolverRutaLocal()}`,
     authToken: process.env.TURSO_AUTH_TOKEN,
   });
 }
@@ -78,14 +92,20 @@ export function filaAPromo(f: Row): Promo {
   };
 }
 
-/** Promos y fecha de la ultima corrida; vacio si la base aun no existe. */
+/** Promos y fecha de la ultima corrida; solo lectura (compatible con filesystems inmutables como Vercel). */
 export async function leerDatos(db: Client = abrir()): Promise<Datos> {
-  await db.batch(ESQUEMA, "write");
-  const [promos, meta] = await db.batch(
-    ["SELECT * FROM promos ORDER BY id", "SELECT valor FROM meta WHERE clave = 'generado'"],
-    "read",
-  );
-  return { generado: String(meta.rows[0]?.valor ?? ""), promos: promos.rows.map(filaAPromo) };
+  try {
+    const [promos, meta] = await db.batch(
+      ["SELECT * FROM promos ORDER BY id", "SELECT valor FROM meta WHERE clave = 'generado'"],
+      "read",
+    );
+    return { generado: String(meta.rows[0]?.valor ?? ""), promos: promos.rows.map(filaAPromo) };
+  } catch (e) {
+    if (e instanceof Error && e.message.includes("no such table")) {
+      return { generado: "", promos: [] };
+    }
+    throw e;
+  }
 }
 
 /** Reemplaza todas las promos en una sola transaccion: o queda la corrida nueva entera o la anterior. */
