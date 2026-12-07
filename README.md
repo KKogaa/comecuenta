@@ -10,7 +10,7 @@ promos que valen hoy y se puede filtrar por banco, ciudad, nivel QORE y descuent
 | BCP · QORE (Mundo Cuenta Sueldo) | ~240 restaurantes, descuento según nivel QORE | `beneficios-qore.json` de viabcp.com + ficha de cada promo para las condiciones |
 | BCP · Tarjetas | Promos de tarjeta que **aceptan débito BCP** | `beneficios-tarjeta.json`, filtrado por tarjetas `debito-*` |
 | Scotiabank · Promociones | Promos públicas de scotiabank.com.pe (hoy casi todas exigen crédito) | `data-promotions.json` del CDN de Scotiabank |
-| Scotiabank · Beneficios (manual) | Descuentos de cuenta sueldo de la app Scotiabank Beneficios | `apps/scraper/manual.json`, a mano |
+| Scotiabank · Beneficios (manual + API) | Descuentos de cuenta sueldo de la app Scotiabank Beneficios, incluidos los cupones por ticket (60%/80%) | API del app (login con `SCOTIA_DNI`) + `apps/scraper/manual.json` |
 
 ### Cómo se obtiene QORE
 
