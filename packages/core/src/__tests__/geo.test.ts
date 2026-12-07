@@ -48,6 +48,9 @@ describe("localesDePromos", () => {
     expect(r.map((l) => l.placeId)).toEqual(["-12.05,-77.04", "-20,-70"]);
     expect(r[0].distanciaKm).toBeLessThan(1);
     expect(localesDePromos([promo("a", "Cerca")], locales, null).map((l) => l.distanciaKm)).toEqual([null, null]);
+    // Con radio quedan solo los locales dentro.
+    expect(localesDePromos([promo("a", "Cerca")], locales, lima, 1).map((l) => l.placeId)).toEqual(["-12.05,-77.04"]);
+    expect(localesDePromos([promo("a", "Cerca")], locales, null, 1).map((l) => l.distanciaKm)).toEqual([null, null]);
   });
 });
 

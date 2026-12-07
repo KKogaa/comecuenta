@@ -42,16 +42,18 @@ export function promosCercanas(promos: Promo[], locales: Local[], origen: Punto,
     .sort((a, b) => a.distanciaKm - b.distanciaKm);
 }
 
-/** Todos los locales de las promos dadas, de la mas cercana a la mas lejana si hay origen. */
+/** Todos los locales de las promos dadas, de la mas cercana a la mas lejana; con radio y origen, solo los locales dentro. */
 export function localesDePromos(
   promos: Promo[],
   locales: Local[],
   origen: Punto | null,
+  radioKm: number | null = null,
 ): (Local & { promo: Promo; distanciaKm: number | null })[] {
   const conPromo = new Map(promos.map((p) => [p.id, p] as const));
   return locales
     .filter((l) => conPromo.has(l.promoId))
-    .map((local) => ({ ...local, promo: conPromo.get(local.promoId)!, distanciaKm: origen ? distanciaKm(origen, local) : null }))
+    .map((local) => ({ ...local, promo: conPromo.get(local.promoId) as Promo, distanciaKm: origen ? distanciaKm(origen, local) : null }))
+    .filter((l) => radioKm === null || l.distanciaKm === null || l.distanciaKm <= radioKm)
     .sort((a, b) => (a.distanciaKm ?? 0) - (b.distanciaKm ?? 0));
 }
 

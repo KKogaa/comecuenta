@@ -3,7 +3,7 @@
 // Mapa de locales con MapLibre GL y teselas de OpenFreeMap. Se carga bajo demanda (vease buscador.tsx),
 // solo cuando el usuario abre la vista de mapa.
 import { describirDias } from "@comecuenta/core/filtros";
-import { enlaceGoogleMaps } from "@comecuenta/core/geo";
+import { enlaceGoogleMaps, type Punto } from "@comecuenta/core/geo";
 import type { Local, Promo } from "@comecuenta/core/tipos";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -11,7 +11,6 @@ import { useEffect, useRef } from "react";
 import { MAPA } from "@/lib/mapa";
 
 export type PuntoMapa = Local & { promo: Promo; distanciaKm: number | null };
-export type Origen = { lat: number; lng: number };
 
 const FUENTE = "locales";
 type LngLat = [number, number];
@@ -44,6 +43,8 @@ function htmlPopup(p: GeoJSON.GeoJsonProperties): string {
     `</div>`
   );
 }
+
+const mismoPunto = (a: Punto | null, b: Punto | null): boolean => a?.lat === b?.lat && a?.lng === b?.lng;
 
 /** Rectangulo que contiene todos los puntos, como lo pide fitBounds. */
 function limites(puntos: LngLat[]): [LngLat, LngLat] | null {
@@ -82,10 +83,12 @@ const CAPAS: maplibregl.LayerSpecification[] = [
 ];
 
 /** Actualiza los pines y encuadra lo visible; no hace nada hasta que el estilo cargo. */
-function repintar(m: maplibregl.Map, puntos: PuntoMapa[], origen: Origen | null): void {
+function repintar(m: maplibregl.Map, puntos: PuntoMapa[], origen: Punto | null, reencuadrar: boolean): void {
+  m.getContainer().querySelectorAll(".maplibregl-popup").forEach((p) => p.remove());
   if (!m.getSource(FUENTE)) return;
   const datos = aGeoJSON(puntos);
   (m.getSource(FUENTE) as maplibregl.GeoJSONSource).setData(datos);
+  if (!reencuadrar) return;
   const coordenadas = datos.features.map((f) => (f.geometry as GeoJSON.Point).coordinates as LngLat);
   const caja = limites(origen ? [...coordenadas, [origen.lng, origen.lat]] : coordenadas);
   if (caja) m.fitBounds(caja, { padding: 40, maxZoom: 14, duration: 0 });
@@ -94,12 +97,14 @@ function repintar(m: maplibregl.Map, puntos: PuntoMapa[], origen: Origen | null)
 // El bundler no resuelve el worker que MapLibre deduce de import.meta.url: se le da una URL propia.
 maplibregl.setWorkerUrl(MAPA.workerUrl);
 
-export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: Origen | null }) {
+export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: Punto | null }) {
   const contenedor = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
   const marcador = useRef<maplibregl.Marker | null>(null);
   // Lo ultimo que se quiere ver en el mapa, para cuando el estilo recien termina de cargar.
-  const pendiente = useRef<{ puntos: PuntoMapa[]; origen: Origen | null }>({ puntos, origen });
+  const pendiente = useRef<{ puntos: PuntoMapa[]; origen: Punto | null }>({ puntos, origen });
+  // El encuadre se repite solo al cambiar la ubicacion o la primera vez, no con cada letra del buscador.
+  const encuadradoCon = useRef<Punto | null | undefined>(undefined);
 
   // Se crea una sola vez; las capas se agregan cuando el estilo termino de cargar.
   useEffect(() => {
@@ -134,7 +139,7 @@ export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: 
       });
       m.on("mouseenter", "locales", () => (m.getCanvas().style.cursor = "pointer"));
       m.on("mouseleave", "locales", () => (m.getCanvas().style.cursor = ""));
-      repintar(m, pendiente.current.puntos, pendiente.current.origen);
+      repintar(m, pendiente.current.puntos, pendiente.current.origen, true);
     };
     if (m.isStyleLoaded()) pintar();
     else m.once("load", pintar);
@@ -148,8 +153,10 @@ export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: 
 
   // Cada cambio de filtro o de ubicacion repinta y reencuadra.
   useEffect(() => {
+    const reencuadrar = encuadradoCon.current === undefined || !mismoPunto(encuadradoCon.current, origen);
+    encuadradoCon.current = origen;
     pendiente.current = { puntos, origen };
-    if (mapa.current) repintar(mapa.current, puntos, origen);
+    if (mapa.current) repintar(mapa.current, puntos, origen, reencuadrar);
   }, [puntos, origen]);
 
   // Marca la ubicacion del usuario cuando se conoce.
@@ -163,11 +170,23 @@ export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: 
   }, [origen]);
 
   return (
+    <>
     <div
       ref={contenedor}
       className="h-[70vh] min-h-[420px] w-full overflow-hidden rounded-2xl border border-borde"
       role="application"
       aria-label="Mapa de locales con descuento"
     />
+    <ul className="sr-only" aria-label="Locales en el mapa">
+      {puntos.map((p) => (
+        <li key={p.placeId}>
+          <a href={enlaceGoogleMaps(p)} target="_blank" rel="noreferrer">
+            {p.promo.nombre}
+            {p.direccion ? `, ${p.direccion}` : ""}
+          </a>
+        </li>
+      ))}
+    </ul>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@comecuenta/core/filtros";
-import { formatearDistancia, localesDePromos, promosCercanas } from "@comecuenta/core/geo";
+import { formatearDistancia, localesDePromos, promosCercanas, type Punto } from "@comecuenta/core/geo";
 import type { Banco, Local, Promo } from "@comecuenta/core/tipos";
 import dynamic from "next/dynamic";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -27,7 +27,7 @@ function useHoy(): number | null {
 export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[] }) {
   const hoy = useHoy();
   const [vista, setVista] = useState<Vista>("lista");
-  const [origen, setOrigen] = useState<{ lat: number; lng: number } | null>(null);
+  const [origen, setOrigen] = useState<Punto | null>(null);
   const [ubicacion, setUbicacion] = useState<EstadoUbicacion>("inactiva");
   const [radioKm, setRadioKm] = useState<number>(RADIOS_KM[2]);
   const [texto, setTexto] = useState(FILTRO_INICIAL.texto);
@@ -53,8 +53,8 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
   const visibles: { promo: Promo; distanciaKm: number | null }[] =
     cercanas ?? resultado.map((promo) => ({ promo, distanciaKm: null }));
   const puntosMapa = useMemo(
-    () => localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen),
-    [cercanas, resultado, locales, origen],
+    () => localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen, cercanas ? radioKm : null),
+    [cercanas, resultado, locales, origen, radioKm],
   );
 
   const pedirUbicacion = () => {
@@ -66,7 +66,7 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
         setUbicacion("listo");
       },
       () => setUbicacion("no-disponible"),
-      { timeout: MAPA.timeoutUbicacionMs, maximumAge: 300_000 },
+      { timeout: MAPA.timeoutUbicacionMs, maximumAge: MAPA.edadUbicacionMs },
     );
   };
   const quitarUbicacion = () => {
