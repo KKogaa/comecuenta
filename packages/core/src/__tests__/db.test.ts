@@ -84,7 +84,8 @@ describe("db", () => {
     const db = abrir(":memory:");
     await guardarDatos({ generado: "a", promos: [base, { ...base, id: "bcp-qore-2" }] }, db);
     await guardarDatos({ generado: "b", promos: [{ ...base, nombre: "Otro" }] }, db);
-    const { generado, promos } = await leerDatos(db);    expect(generado).toBe("b");
+    const { generado, promos } = await leerDatos(db);
+    expect(generado).toBe("b");
     expect(promos.map((p) => [p.id, p.nombre])).toEqual([["bcp-qore-1", "Otro"]]);
   });
 

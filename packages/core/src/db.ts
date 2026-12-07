@@ -175,7 +175,11 @@ export async function leerDatos(db: Client = abrir()): Promise<Datos> {
     const listaLocales = await db
       .execute("SELECT promo_id, nombre, direccion, lat, lng, place_id FROM locales ORDER BY promo_id, place_id")
       .then((r) => r.rows.map(filaALocal))
-      .catch(() => []);
+      .catch((e: unknown) => {
+        // La tabla puede no existir en bases creadas antes de la geocodificacion.
+        if (e instanceof Error && e.message.includes("no such table")) return [];
+        throw e;
+      });
     return {
       generado: String(meta.rows[0]?.valor ?? ""),
       promos: promos.rows.map(filaAPromo),

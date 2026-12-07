@@ -89,7 +89,7 @@ describe("MCP", () => {
     const conCredito = texto(
       await cliente.callTool({ name: "buscar_promos", arguments: { incluirSoloCredito: true, limite: 1 } }),
     );
-    expect(conCredito).toMatchObject({ total: 3, promos: [{ nombre: "Pardos", dias: "Solo Mar", locales: 2 }] });
+    expect(conCredito).toMatchObject({ total: 3, promos: [{ nombre: "Pardos", dias: "Solo Mar", cantidadLocales: 2 }] });
   });
 
   it("muestra el detalle y avisa si el id no existe", async () => {

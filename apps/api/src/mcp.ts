@@ -7,7 +7,7 @@ import { z } from "zod";
 const DIAS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"] as const;
 
 /** Lo justo para elegir; el detalle completo (condiciones) sale de ver_promo. */
-const resumen = (p: Promo, locales: number) => ({
+const resumen = (p: Promo, cantidadLocales: number) => ({
   id: p.id,
   nombre: p.nombre,
   banco: p.banco,
@@ -19,7 +19,7 @@ const resumen = (p: Promo, locales: number) => ({
   nivelesQore: p.nivelesQore,
   soloCredito: p.soloCredito,
   vigenteHasta: p.vigenteHasta,
-  locales,
+  cantidadLocales,
 });
 
 const json = (valor: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(valor, null, 1) }] });

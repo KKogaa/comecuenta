@@ -1,6 +1,7 @@
 // Pruebas del geocodificador de locales: todo con fetch simulado, cero llamadas reales a OSM.
 import { describe, expect, it } from "vitest";
 import type { Promo } from "@comecuenta/core/tipos";
+import { configGeo } from "../config";
 import {
   calzaNombre,
   consultaNominatim,
@@ -210,7 +211,7 @@ describe("geocodificar", () => {
     const r = await geocodificar(
       [promo("a", "La Lucha"), promo("b", "Pardos Chicken"), promo("c", "KFC"), promo("vieja", "Norky's")],
       [cacheado],
-      { pedir: colgado, lote: 1, presupuestoMs: 200 },
+      { pedir: colgado, lote: 1, config: { ...configGeo, presupuestoMs: 200 } },
     );
     expect(Date.now() - inicio).toBeLessThan(2000);
     expect(r.agotado).toBe(true);
@@ -219,6 +220,23 @@ describe("geocodificar", () => {
     // Solo se emitió un lote (con sus espejos): los dos lotes siguientes nunca se pidieron.
     expect(pedidos.filter((p) => p === "overpass")).toHaveLength(3);
     expect(r.pedidosOverpass).toBe(0);
+  });
+
+  it("una respuesta de Overpass truncada cuenta como fallo y no marca la promo", async () => {
+    const config = { ...configGeo, limiteOverpass: 2, overpassUrls: ["https://a", "https://b"] };
+    const pedidos: string[] = [];
+    const pedir: Pedir = async (url, opciones) => {
+      if (opciones.metodo !== "POST") return { ok: true, status: 200, cuerpo: "[]" };
+      pedidos.push(url);
+      const elements = [elemento("node", 1, "La Lucha"), elemento("node", 2, "Otro"), elemento("node", 3, "Otro")];
+      return { ok: true, status: 200, cuerpo: JSON.stringify({ elements }) };
+    };
+    const r = await geocodificar([promo("p", "La Lucha", ["Lima"])], [], { pedir, config });
+    // Cada espejo vino truncado (al tope): no se usan esos datos ni se marca el fallo.
+    expect(pedidos).toEqual(["https://a", "https://b"]);
+    expect(r.locales).toEqual([]);
+    expect(r.fallaron).toEqual([]);
+    expect(r.errores).toEqual(["https://b: respuesta truncada en 2 elementos"]);
   });
 
   it("una respuesta de Nominatim que no es lista cuenta como servicio caido y no se marca el fallo", async () => {

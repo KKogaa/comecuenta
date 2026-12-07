@@ -101,10 +101,16 @@ puntuales (máximo 1 pedido/segundo, sin reintentos). Ambos servicios son keyles
 User-Agent `comecuenta/0.1 (https://github.com/KKogaa/comecuenta)` respetando sus políticas de uso.
 
 El cache es por promo: una promo ya geocodificada no se vuelve a buscar, así que la corrida diaria solo
-consulta las promos nuevas o renombradas. No todas las promos calzan (algunos nombres de banco no
+consulta las promos nuevas. No todas las promos calzan (algunos nombres de banco no
 existen en OSM): el scrape registra la cobertura (% de promos con al menos un local). Si Overpass o
 Nominatim no responden, la corrida conserva los locales del día anterior: la geocodificación tiene un
 presupuesto de 10 minutos y lo que no alcanzó a intentar se reintenta al día siguiente.
+
+Los valores de la geocodificación se ajustan con variables de entorno (opcionales, con su valor por
+defecto en `apps/scraper/src/config.ts`): `GEO_PRESUPUESTO_MS`, `GEO_DIAS_SALTO`, `GEO_PAUSA_MS`,
+`GEO_LOTE`, `GEO_TIMEOUT_PEDIDO_MS`, `GEO_LIMITE_OVERPASS`, `GEO_OVERPASS_URLS`, `GEO_NOMINATIM_URL`,
+`GEO_UA`. La API y el MCP exponen los locales: `/api/promos` los trae en `locales`, `/api/promos/:id`
+y la herramienta `ver_promo` incluyen los de la promo, y `buscar_promos` devuelve `cantidadLocales`.
 
 ## Desarrollo
 
