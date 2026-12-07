@@ -2,30 +2,26 @@
   "name": "comecuenta",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @comecuenta/api\" \"npm run dev -w @comecuenta/web\"",
+    "build": "npm run build -w @comecuenta/web",
+    "start:api": "npm run start -w @comecuenta/api",
+    "start:web": "npm run start -w @comecuenta/web",
+    "mcp": "npm run mcp -w @comecuenta/api",
+    "scrape": "npm run scrape -w @comecuenta/scraper",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "scrape": "tsx scripts/scrape.mts"
-  },
-  "dependencies": {
-    "@libsql/client": "^0.18.0",
-    "next": "16.3.5",
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "lint": "eslint"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
     "@types/node": "^22.20.5",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
+    "concurrently": "^10.0.6",
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
-    "tailwindcss": "^4",
-    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.0.3"
   }

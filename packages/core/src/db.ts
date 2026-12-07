@@ -1,8 +1,13 @@
-// Base SQLite de promos (data/promos.db). La escribe scripts/scrape.mts y la lee la web en el build.
+// Base SQLite de promos (data/promos.db en la raiz del repo). La escribe apps/scraper y la lee apps/api.
 // Usamos @libsql/client para poder pasar a Turso cambiando solo la URL (TURSO_DATABASE_URL).
 import { createClient, type Client, type InStatement, type Row } from "@libsql/client";
 import { join } from "node:path";
 import type { Datos, Promo } from "./tipos";
+
+export type { Client };
+
+/** data/promos.db en la raiz del repo, sin importar desde que workspace se corra. */
+export const RUTA_LOCAL = join(import.meta.dirname, "..", "..", "..", "data", "promos.db");
 
 const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS promos (
@@ -35,7 +40,7 @@ const COLUMNAS = [
 /** Archivo local por defecto; con TURSO_DATABASE_URL se usa Turso. */
 export function abrir(url = process.env.TURSO_DATABASE_URL): Client {
   return createClient({
-    url: url ?? `file:${join(process.cwd(), "data", "promos.db")}`,
+    url: url ?? `file:${RUTA_LOCAL}`,
     authToken: process.env.TURSO_AUTH_TOKEN,
   });
 }

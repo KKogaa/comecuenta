@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@/lib/filtros";
-import type { Banco, Promo } from "@/lib/tipos";
+import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@comecuenta/core/filtros";
+import type { Banco, Promo } from "@comecuenta/core/tipos";
 
 type EleccionDia = "hoy" | "cualquiera" | number;
 

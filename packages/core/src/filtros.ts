@@ -1,4 +1,4 @@
-// Filtrado y orden de promos. Puro para poder probarlo; lo usa el buscador en el cliente.
+// Filtrado y orden de promos. Puro para poder probarlo; lo usan el buscador de apps/web y el MCP de apps/api.
 import type { Banco, Promo } from "./tipos";
 
 export const NOMBRES_DIA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];

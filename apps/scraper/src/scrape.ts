@@ -1,11 +1,11 @@
 // Descarga las promos de restaurantes de BCP y Scotiabank y las guarda en data/promos.db (SQLite).
-// Corre a diario en GitHub Actions (.github/workflows/scrape.yml); tambien a mano con `npm run scrape`.
+// Corre a diario en GitHub Actions (.github/workflows/scrape.yml); tambien a mano con `npm run scrape` desde la raiz.
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { guardarDatos, leerDatos } from "../src/lib/db";
-import type { Promo } from "../src/lib/tipos";
+import { guardarDatos, leerDatos } from "@comecuenta/core/db";
+import type { Promo } from "@comecuenta/core/tipos";
 import {
   extraerCondiciones,
   fechaISO,
@@ -13,7 +13,7 @@ import {
   parseNiveles,
   parsePorcentaje,
   parseTope,
-} from "../src/lib/parseo";
+} from "@comecuenta/core/parseo";
 
 const BCP = "https://www.viabcp.com";
 const FEED_BCP = `${BCP}/wcm/connect/resources/data/beneficios-tc`;
@@ -23,7 +23,9 @@ const SCOTIA_WS = "https://beneficios.scotiabank.com.pe/quieroWS/";
 const UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 comecuenta/0.1";
 
-const RAIZ = process.cwd();
+// Raiz del repo (aqui vive .env) y carpeta del scraper (aqui vive manual.json).
+const RAIZ = join(import.meta.dirname, "..", "..", "..");
+const CARPETA = join(import.meta.dirname, "..");
 
 // Carga .env local (gitignored) si existe; en CI las vars ya vienen del entorno.
 try {
@@ -309,7 +311,7 @@ async function scotiaApp(): Promise<Promo[]> {
 // --- Cargadas a mano (app Scotiabank Beneficios) ---------------------------------------
 
 function manuales(): Promo[] {
-  const crudo = JSON.parse(readFileSync(join(RAIZ, "data", "manual.json"), "utf8")) as Partial<Promo>[];
+  const crudo = JSON.parse(readFileSync(join(CARPETA, "manual.json"), "utf8")) as Partial<Promo>[];
   return crudo.map((p, n) => ({
     id: p.id ?? `manual-${n}`,
     banco: p.banco ?? "Scotiabank",

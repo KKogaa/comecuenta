@@ -1,10 +1,12 @@
 import { Buscador } from "@/components/buscador";
-import { leerDatos } from "@/lib/db";
+import { obtenerDatos } from "@/lib/api";
+import { connection } from "next/server";
 
-// Se lee en el build: la pagina sigue siendo estatica.
 export default async function Home() {
-  const datos = await leerDatos();
-  const generado = datos.generado
+  // Las promos se piden a la API en cada visita, nunca en el build.
+  await connection();
+  const datos = await obtenerDatos();
+  const generado = datos?.generado
     ? new Date(datos.generado).toLocaleString("es-PE", { timeZone: "America/Lima", dateStyle: "long", timeStyle: "short" })
     : null;
 
@@ -17,7 +19,13 @@ export default async function Home() {
         </p>
       </header>
 
-      <Buscador promos={datos.promos} />
+      {datos ? (
+        <Buscador promos={datos.promos} />
+      ) : (
+        <p className="rounded-2xl border border-borde bg-panel p-6 text-tenue">
+          No pudimos cargar las promos en este momento. Intenta de nuevo en unos minutos.
+        </p>
+      )}
 
       <footer className="mt-12 space-y-2 border-t border-borde pt-6 text-sm text-tenue">
         {generado && <p>Datos actualizados el {generado}.</p>}

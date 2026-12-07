@@ -1,0 +1,14 @@
+{
+  "name": "@comecuenta/scraper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "scrape": "tsx src/scrape.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@comecuenta/core": "*",
+    "tsx": "^4.23.15"
+  }
+}

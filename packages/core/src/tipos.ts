@@ -1,5 +1,5 @@
 // Forma comun de una promocion, venga del banco que venga.
-// Lo escribe scripts/scrape.mts en data/promos.db (ver src/lib/db.ts) y lo lee la web.
+// Lo escribe apps/scraper en data/promos.db (ver db.ts), lo sirve apps/api y lo muestra apps/web.
 
 export type Banco = "BCP" | "Scotiabank";
 
@@ -7,7 +7,7 @@ export type Programa =
   | "QORE Cuenta Sueldo" // beneficios por nivel QORE, para quien recibe su sueldo en el BCP
   | "Tarjetas BCP" // promos de tarjeta que aceptan debito BCP
   | "Promociones Scotiabank" // feed publico de scotiabank.com.pe
-  | "Scotiabank Beneficios"; // app Scotiabank Beneficios ("Quiero"): API del app + data/manual.json
+  | "Scotiabank Beneficios"; // app Scotiabank Beneficios ("Quiero"): API del app + apps/scraper/manual.json
 
 export interface Promo {
   id: string;

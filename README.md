@@ -10,7 +10,7 @@ promos que valen hoy y se puede filtrar por banco, ciudad, nivel QORE y descuent
 | BCP · QORE (Mundo Cuenta Sueldo) | ~240 restaurantes, descuento según nivel QORE | `beneficios-qore.json` de viabcp.com + ficha de cada promo para las condiciones |
 | BCP · Tarjetas | Promos de tarjeta que **aceptan débito BCP** | `beneficios-tarjeta.json`, filtrado por tarjetas `debito-*` |
 | Scotiabank · Promociones | Promos públicas de scotiabank.com.pe (hoy casi todas exigen crédito) | `data-promotions.json` del CDN de Scotiabank |
-| Scotiabank · Beneficios (manual) | Descuentos de cuenta sueldo de la app Scotiabank Beneficios | `data/manual.json`, a mano |
+| Scotiabank · Beneficios (manual) | Descuentos de cuenta sueldo de la app Scotiabank Beneficios | `apps/scraper/manual.json`, a mano |
 
 ### Cómo se obtiene QORE
 
@@ -19,14 +19,14 @@ promos que valen hoy y se puede filtrar por banco, ciudad, nivel QORE y descuent
    `nivel` (QORE), `ubicacion` (ciudades), `porcentaje`, `vigenciafecha`, `imagenbox` y `enlacebox`.
 2. Nos quedamos con las categorías que calzan con `restaurant|bar|caf`.
 3. Por cada una se abre su ficha (`enlacebox`, 4 en paralelo) para sacar las condiciones; si la ficha
-   falla se usa `vigenciadescripcion` del feed. Días, tope y niveles se deducen en `src/lib/parseo.ts`.
+   falla se usa `vigenciadescripcion` del feed. Días, tope y niveles se deducen en `packages/core/src/parseo.ts`.
 4. Todo con `curl`: el WAF del BCP responde 403 a la huella TLS de Node.
 
 Cada tarjeta enlaza a Google Maps con una búsqueda `nombre, ciudad, Perú` (sin API key), que muestra
 todos los locales de esa ciudad; las cadenas en varias ciudades usan la ciudad del filtro o todo el Perú.
 
 Scotiabank no publica en su web los descuentos de cuenta sueldo: solo están en la app (con login). Para
-agregarlos, edita `data/manual.json` con objetos como este y corre `npm run scrape`:
+agregarlos, edita `apps/scraper/manual.json` con objetos como este y corre `npm run scrape`:
 
 ```json
 [
@@ -42,11 +42,47 @@ agregarlos, edita `data/manual.json` con objetos como este y corre `npm run scra
 
 Días, tope y porcentaje se deducen del texto si no los pones.
 
+## Estructura
+
+Monorepo con npm workspaces:
+
+| Workspace | Qué hace |
+|---|---|
+| `packages/core` (`@comecuenta/core`) | Tipos, parseo de textos, filtros y acceso a SQLite. Lo usan los otros tres. |
+| `apps/scraper` | Baja las promos de los bancos y las guarda en `data/promos.db`. |
+| `apps/api` | API Hono: REST en `/api` y MCP en `/mcp`. Lee `data/promos.db`. |
+| `apps/web` | Next.js. Pide las promos a la API en cada visita y las filtra en el navegador. |
+
+`data/promos.db` vive en la raíz porque lo comparten el scraper (escribe) y la API (lee).
+
+### API
+
+| Ruta | Respuesta |
+|---|---|
+| `GET /api/salud` | `{ "ok": true }` |
+| `GET /api/promos` | `{ generado, promos }`, todas las promos vigentes |
+| `GET /api/promos/:id` | Una promo, o 404 |
+| `POST /mcp` | MCP por Streamable HTTP, sin sesión |
+
+### MCP
+
+Herramientas de solo lectura: `buscar_promos` (texto, banco, día u "hoy", ciudad, nivel QORE, descuento
+mínimo), `ver_promo` (condiciones completas) y `listar_ciudades`. Dos formas de conectarse:
+
+```bash
+# Por HTTP, con la API corriendo
+claude mcp add --transport http comecuenta http://localhost:8787/mcp
+# Por stdio, sin levantar la API (el -s evita que npm ensucie stdout)
+claude mcp add comecuenta -- npm run -s --prefix /ruta/a/comecuenta mcp
+```
+
 ## Flujo de datos
 
 1. `.github/workflows/scrape.yml` corre todos los días a las 06:00 (Lima) y ejecuta `npm run scrape`.
-2. Guarda las promos en `data/promos.db` (SQLite, esquema en `src/lib/db.ts`) y, si cambió, lo commitea en `main`.
-3. Vercel despliega cada push a `main`; la página es estática y lee la base en el build.
+2. Guarda las promos en `data/promos.db` (SQLite, esquema en `packages/core/src/db.ts`) y, si cambió, lo
+   commitea en `main`.
+3. La API lee la base en cada pedido, así que muestra lo nuevo apenas tiene el archivo actualizado. La web
+   la consulta en cada visita (`API_URL`, por defecto `http://localhost:8787`).
 
 Para usar Turso en vez del archivo local basta con definir `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM promos LIMIT 10"`.
@@ -56,6 +92,6 @@ Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM pro
 ```bash
 npm install
 npm run scrape   # refresca data/promos.db (~2 min, 4 pedidos en paralelo)
-npm run dev
+npm run dev      # API en :8787 y web en :3000
 npm run typecheck && npm run test && npm run lint
 ```
