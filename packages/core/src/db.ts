@@ -6,8 +6,11 @@ import type { Datos, Promo } from "./tipos";
 
 export type { Client };
 
-/** data/promos.db en la raiz del repo, sin importar desde que workspace se corra. */
-export const RUTA_LOCAL = join(import.meta.dirname, "..", "..", "..", "data", "promos.db");
+/**
+ * data/promos.db en la raiz del repo, sin importar desde que workspace se corra. Se calcula al usarla:
+ * dentro del bundle de Next no existe import.meta.dirname y la web pasa su propia ruta a abrir().
+ */
+const rutaLocal = () => join(import.meta.dirname, "..", "..", "..", "data", "promos.db");
 
 const ESQUEMA = [
   `CREATE TABLE IF NOT EXISTS promos (
@@ -40,7 +43,7 @@ const COLUMNAS = [
 /** Archivo local por defecto; con TURSO_DATABASE_URL se usa Turso. */
 export function abrir(url = process.env.TURSO_DATABASE_URL): Client {
   return createClient({
-    url: url ?? `file:${RUTA_LOCAL}`,
+    url: url ?? `file:${rutaLocal()}`,
     authToken: process.env.TURSO_AUTH_TOKEN,
   });
 }

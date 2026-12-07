@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { abrir, guardarDatos, leerDatos } from "../db";
 import type { Promo } from "../tipos";
@@ -53,5 +56,23 @@ describe("db", () => {
     const { generado, promos } = await leerDatos(db);
     expect(generado).toBe("b");
     expect(promos.map((p) => [p.id, p.nombre])).toEqual([["bcp-qore-1", "Otro"]]);
+  });
+
+  it("lee una base en una carpeta de solo lectura, como en Vercel", async () => {
+    const carpeta = mkdtempSync(join(tmpdir(), "comecuenta-"));
+    const ruta = join(carpeta, "promos.db");
+    try {
+      const escritor = abrir(`file:${ruta}`);
+      await guardarDatos({ generado: "g", promos: [base] }, escritor);
+      escritor.close();
+      chmodSync(ruta, 0o444);
+      chmodSync(carpeta, 0o555);
+
+      const datos = await leerDatos(abrir(`file:${ruta}`));
+      expect(datos.promos.map((p) => p.id)).toEqual(["bcp-qore-1"]);
+    } finally {
+      chmodSync(carpeta, 0o755);
+      rmSync(carpeta, { recursive: true, force: true });
+    }
   });
 });

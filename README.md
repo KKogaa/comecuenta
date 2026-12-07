@@ -51,7 +51,7 @@ Monorepo con npm workspaces:
 | `packages/core` (`@comecuenta/core`) | Tipos, parseo de textos, filtros y acceso a SQLite. Lo usan los otros tres. |
 | `apps/scraper` | Baja las promos de los bancos y las guarda en `data/promos.db`. |
 | `apps/api` | API Hono: REST en `/api` y MCP en `/mcp`. Lee `data/promos.db`. |
-| `apps/web` | Next.js. Pide las promos a la API en cada visita y las filtra en el navegador. |
+| `apps/web` | Next.js. Monta la API en `/api` y `/mcp`, le pide las promos en cada visita y las filtra en el navegador. |
 
 `data/promos.db` vive en la raíz porque lo comparten el scraper (escribe) y la API (lee).
 
@@ -70,8 +70,8 @@ Herramientas de solo lectura: `buscar_promos` (texto, banco, día u "hoy", ciuda
 mínimo), `ver_promo` (condiciones completas) y `listar_ciudades`. Dos formas de conectarse:
 
 ```bash
-# Por HTTP, con la API corriendo
-claude mcp add --transport http comecuenta http://localhost:8787/mcp
+# Por HTTP, contra produccion o con `npm run dev` corriendo (http://localhost:3000/mcp)
+claude mcp add --transport http comecuenta https://<dominio-de-produccion>/mcp
 # Por stdio, sin levantar la API (el -s evita que npm ensucie stdout)
 claude mcp add comecuenta -- npm run -s --prefix /ruta/a/comecuenta mcp
 ```
@@ -81,8 +81,8 @@ claude mcp add comecuenta -- npm run -s --prefix /ruta/a/comecuenta mcp
 1. `.github/workflows/scrape.yml` corre todos los días a las 06:00 (Lima) y ejecuta `npm run scrape`.
 2. Guarda las promos en `data/promos.db` (SQLite, esquema en `packages/core/src/db.ts`) y, si cambió, lo
    commitea en `main`.
-3. La API lee la base en cada pedido, así que muestra lo nuevo apenas tiene el archivo actualizado. La web
-   la consulta en cada visita (`API_URL`, por defecto `http://localhost:8787`).
+3. Ese push a `main` redespliega en Vercel con la base nueva dentro. La API lee la base en cada pedido y la
+   web la consulta en cada visita, en el mismo proceso.
 
 Para usar Turso en vez del archivo local basta con definir `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM promos LIMIT 10"`.
@@ -92,6 +92,18 @@ Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM pro
 ```bash
 npm install
 npm run scrape   # refresca data/promos.db (~2 min, 4 pedidos en paralelo)
-npm run dev      # API en :8787 y web en :3000
+npm run dev      # web, /api y /mcp en :3000 (npm run dev:api levanta la API sola en :8787)
 npm run typecheck && npm run test && npm run lint
 ```
+
+## Deploy
+
+Vercel, un solo proyecto conectado a este repo con **Root Directory `apps/web`** (preset Next.js, el resto
+por defecto). Decisiones en [`docs/adr/`](docs/adr/).
+
+- **Producción**: cada push a `main` (un merge o el commit diario del scrape) despliega solo.
+- **Previews**: cada PR recibe su URL de preview.
+- **Datos**: `data/promos.db` viaja dentro de las funciones que la leen (`outputFileTracingIncludes` en
+  `apps/web/next.config.ts`) y se abre en solo lectura. No hay base de datos ni variables de entorno en Vercel.
+- **Scrape en GitHub**: `scrape.yml` necesita el secreto del repo `SCOTIA_DNI` (`gh secret set SCOTIA_DNI`).
+  Para refrescar a mano: `gh workflow run scrape.yml`.

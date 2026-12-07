@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @comecuenta/api\" \"npm run dev -w @comecuenta/web\"",
+    "dev": "npm run dev -w @comecuenta/web",
     "build": "npm run build -w @comecuenta/web",
     "start:api": "npm run start -w @comecuenta/api",
     "start:web": "npm run start -w @comecuenta/web",
@@ -15,11 +15,11 @@
     "scrape": "npm run scrape -w @comecuenta/scraper",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
-    "lint": "eslint"
+    "lint": "eslint",
+    "dev:api": "npm run dev -w @comecuenta/api"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
-    "concurrently": "^10.0.6",
     "eslint": "^9",
     "eslint-config-next": "16.3.5",
     "typescript": "^5",
