@@ -42,7 +42,7 @@ const ESQUEMA = [
     url TEXT,
     imagen TEXT
   )`,
-  // Locales (sucursales) de cada promo, geocodificados con Google Places API (New). Un local por place_id.
+  // Locales (sucursales) de cada promo, geocodificados con OpenStreetMap. Un local por id OSM.
   `CREATE TABLE IF NOT EXISTS locales (
     promo_id TEXT NOT NULL,
     nombre TEXT NOT NULL,
@@ -52,6 +52,12 @@ const ESQUEMA = [
     place_id TEXT NOT NULL,
     PRIMARY KEY (promo_id, place_id)
   )`,
+  // Promos geocodificadas sin ningun local: cache para no rebuscar las que ya se sabe que no calzan.
+  `CREATE TABLE IF NOT EXISTS sin_local (
+    promo_id TEXT PRIMARY KEY,
+    intentado TEXT NOT NULL
+  )`,
+  // Datos sueltos de la corrida, ej. clave "generado".
   `CREATE TABLE IF NOT EXISTS meta (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)`,
 ];
 
@@ -125,6 +131,37 @@ export function filaALocal(f: Row): Local {
     lng: Number(f.lng),
     placeId: String(f.place_id),
   };
+}
+
+/** Promos que se buscaron y no tienen locales; para no rebuscarlas en cada corrida. */
+export interface FalloGeo {
+  promoId: string;
+  /** Fecha ISO del ultimo intento. */
+  intentado: string;
+}
+
+export async function leerSinLocal(db: Client = abrir()): Promise<FalloGeo[]> {
+  try {
+    const r = await db.execute("SELECT promo_id, intentado FROM sin_local");
+    return r.rows.map((f) => ({ promoId: String(f.promo_id), intentado: String(f.intentado) }));
+  } catch {
+    return []; // base creada antes de la geocodificacion: sin cache de fallos.
+  }
+}
+
+/** Reemplaza la cache de fallos completa. */
+export async function guardarSinLocal(fallos: FalloGeo[], db: Client = abrir()): Promise<void> {
+  await db.batch(
+    [
+      ...ESQUEMA,
+      "DELETE FROM sin_local",
+      ...fallos.map((f): InStatement => ({
+        sql: "INSERT INTO sin_local (promo_id, intentado) VALUES (?, ?)",
+        args: [f.promoId, f.intentado],
+      })),
+    ],
+    "write",
+  );
 }
 
 /** Promos y fecha de la ultima corrida; solo lectura (compatible con filesystems inmutables como Vercel). */

@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { abrir, guardarDatos, leerDatos } from "../db";
+import { abrir, guardarDatos, guardarSinLocal, leerDatos, leerSinLocal } from "../db";
 import type { Local, Promo } from "../tipos";
 
 const base: Promo = {
@@ -70,6 +70,14 @@ describe("db", () => {
     await guardarDatos({ generado: "a", promos: [base, { ...base, id: "bcp-qore-2" }], locales: [l1, l2] }, db);
     await guardarDatos({ generado: "b", promos: [base], locales: [l1] }, db);
     expect((await leerDatos(db)).locales).toEqual([l1]);
+  });
+
+  it("guarda y lee la cache de fallos de geocodificacion", async () => {
+    const db = abrir(":memory:");
+    await guardarSinLocal([{ promoId: "p1", intentado: "2026-12-07T04:00:00.000Z" }], db);
+    expect(await leerSinLocal(db)).toEqual([{ promoId: "p1", intentado: "2026-12-07T04:00:00.000Z" }]);
+    await guardarSinLocal([], db);
+    expect(await leerSinLocal(db)).toEqual([]);
   });
 
   it("reemplaza la corrida anterior entera", async () => {

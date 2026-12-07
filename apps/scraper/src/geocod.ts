@@ -5,7 +5,15 @@
 // `geocodificar` orquesta con cache por promo; lo demas es puro y esta probado con fetch simulado.
 import type { Local, Promo } from "@comecuenta/core/tipos";
 
-export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+// Mirrors de Overpass con datos globales, probados en orden, uno cada uno (sin reintentos),
+// porque se caen con frecuencia. Ojo: hay mirrors regionales (ej. overpass.osm.ch, solo Suiza)
+// que responden OK pero vacios para Peru; no listarlos. Respuestas no-JSON (paginas de error de
+// OSM3S) cuentan como fallo del mirror y pasan al siguiente.
+export const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+];
 export const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 
 // Politica de uso de Overpass/Nominatim: User-Agent que identifica la app y su repo.
@@ -125,6 +133,8 @@ export interface OpcionesGeocod {
   lote?: number;
   /** Pausa entre consultas Overpass (ms). */
   pausaMs?: number;
+  /** Ids de promos con intento reciente y sin locales: no se rebuscan (cache de fallos). */
+  saltar?: Set<string>;
 }
 
 async function pedirJson<T>(
@@ -139,6 +149,20 @@ async function pedirJson<T>(
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Un lote de promos -> elementos OSM. Prueba cada mirror una sola vez; si todos fallan, lanza. */
+async function buscarEnOverpass(grupo: Promo[], pedir: Pedir): Promise<{ elements: ElementoOsm[] }> {
+  const cuerpo = `data=${encodeURIComponent(consultaOverpass(grupo.map((p) => p.nombre)))}`;
+  let ultimoError: unknown = new Error("sin mirrors");
+  for (const url of OVERPASS_URLS) {
+    try {
+      return await pedirJson<{ elements: ElementoOsm[] }>(url, { metodo: "POST", cuerpo }, pedir);
+    } catch (e) {
+      ultimoError = e;
+    }
+  }
+  throw ultimoError;
+}
+
 /**
  * Busca los locales de cada promo con Overpass (varias promos por consulta) y, si no hay calce, un
  * lugar puntual con Nominatim (max 1 pedido/segundo). Reusa los locales ya conocidos (cache entre
@@ -149,7 +173,14 @@ export async function geocodificar(
   promos: Promo[],
   locales: Local[],
   opciones: OpcionesGeocod = {},
-): Promise<{ locales: Local[]; pedidosOverpass: number; pedidosNominatim: number; promosSinLocal: number }> {
+): Promise<{
+  locales: Local[];
+  pedidosOverpass: number;
+  pedidosNominatim: number;
+  promosSinLocal: number;
+  /** Promos intentadas de verdad (servicios respondieron) y sin locales: se marcan como fallo. */
+  fallaron: string[];
+}> {
   const pedir = opciones.pedir ?? pedirHttp;
   const lote = opciones.lote ?? 15;
   const porPromo = new Map<string, Local[]>();
@@ -163,18 +194,17 @@ export async function geocodificar(
   let pedidosOverpass = 0;
   let pedidosNominatim = 0;
   let ultimoNominatim = 0;
+  const fallaron: string[] = [];
 
-  const pendientes = promos.filter((p) => !porPromo.has(p.id));
+  const pendientes = promos.filter((p) => !porPromo.has(p.id) && !opciones.saltar?.has(p.id));
 
   for (let i = 0; i < pendientes.length; i += lote) {
     const grupo = pendientes.slice(i, i + lote);
+    let overpassOk = false;
     try {
-      const { elements } = await pedirJson<{ elements: ElementoOsm[] }>(
-        OVERPASS_URL,
-        { metodo: "POST", cuerpo: `data=${encodeURIComponent(consultaOverpass(grupo.map((p) => p.nombre)))}` },
-        pedir,
-      );
+      const { elements } = await buscarEnOverpass(grupo, pedir);
       pedidosOverpass++;
+      overpassOk = true;
       // Un elemento puede calzar con varias promos (la misma cadena en BCP y Scotiabank).
       const nuevos = new Map<string, Local[]>();
       for (const e of elements) {
@@ -206,8 +236,10 @@ export async function geocodificar(
         pedidosNominatim++;
         const local = resultados.length > 0 ? resultadoALocal(p.id, p.nombre, resultados[0]) : null;
         if (local) porPromo.set(p.id, [local]);
+        // Solo se marca el fallo si Overpass tambien respondio: si no, se reintenta manana.
+        else if (overpassOk) fallaron.push(p.id);
       } catch {
-        // Sin reintentos.
+        // Sin reintentos; y como no respondio, no se marca como fallo (se reintenta manana).
       }
     }
   }
@@ -222,6 +254,7 @@ export async function geocodificar(
     pedidosOverpass,
     pedidosNominatim,
     promosSinLocal: promos.filter((p) => !conLocal.has(p.id)).length,
+    fallaron,
   };
 }
 

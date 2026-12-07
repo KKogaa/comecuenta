@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { guardarDatos, leerDatos } from "@comecuenta/core/db";
+import { guardarDatos, guardarSinLocal, leerDatos, leerSinLocal, type FalloGeo } from "@comecuenta/core/db";
 import type { Local, Promo } from "@comecuenta/core/tipos";
 import { geocodificar } from "./geocod";
 import { scotiaApp } from "./scotia-app";
@@ -266,6 +266,7 @@ const fuentes = [
 const datosPrevios = await leerDatos();
 const anteriores = datosPrevios.promos;
 const localesPrevios = datosPrevios.locales ?? [];
+const fallosPrevios = await leerSinLocal();
 const promos: Promo[] = [];
 let fallas = 0;
 
@@ -292,20 +293,30 @@ if (fallas === fuentes.length) {
   process.exit(1);
 }
 
-// Geocodificacion de locales con OpenStreetMap (Overpass + Nominatim, sin llaves). Con cache entre
-// corridas: solo se buscan las promos nuevas; las que fallan se reintenta recien en la proxima corrida.
-const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal } = await geocodificar(
+// Geocodificacion de locales con OpenStreetMap (Overpass + Nominatim, sin llaves). Cache entre
+// corridas por promo: solo se buscan promos nuevas o cuyo intento anterior fallo por servicio caido;
+// las que respondieron sin calce se saltan 30 dias.
+const DIAS_SALTO = 30;
+const limiteSalto = new Date(Date.now() - DIAS_SALTO * 86400_000).toISOString();
+const saltar = new Set(fallosPrevios.filter((f) => f.intentado >= limiteSalto).map((f) => f.promoId));
+const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal, fallaron } = await geocodificar(
   vigentes,
   anterioresLocales(vigentes),
-  { pausaMs: 2000 },
+  { pausaMs: 2000, saltar },
 );
 const cobertura = vigentes.length ? Math.round(((vigentes.length - promosSinLocal) / vigentes.length) * 100) : 100;
 console.log(
-  `Geocodificacion: ${locales.length} locales, cobertura ${cobertura}% (${promosSinLocal} promos sin locales), ` +
-    `${pedidosOverpass} pedidos Overpass, ${pedidosNominatim} Nominatim`,
+  `Geocodificacion: ${locales.length} locales, cobertura ${cobertura}% (${promosSinLocal} promos sin locales, ` +
+    `${saltar.size} saltadas por cache de fallos), ${pedidosOverpass} lotes Overpass, ${pedidosNominatim} Nominatim`,
 );
 
-await guardarDatos({ generado: new Date().toISOString(), promos: vigentes, locales });
+const hoyISO = new Date().toISOString();
+const fallos = new Map(fallosPrevios.map((f): [string, FalloGeo] => [f.promoId, f]));
+for (const id of fallaron) fallos.set(id, { promoId: id, intentado: hoyISO });
+for (const p of vigentes) if (locales.some((l) => l.promoId === p.id)) fallos.delete(p.id);
+
+await guardarDatos({ generado: hoyISO, promos: vigentes, locales });
+await guardarSinLocal([...fallos.values()]);
 
 /** Locales de la corrida anterior que siguen vigentes (clave del cache de geocodificacion). */
 function anterioresLocales(promosVigentes: Promo[]): Local[] {

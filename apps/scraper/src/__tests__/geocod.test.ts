@@ -155,15 +155,41 @@ describe("geocodificar", () => {
     expect(r.promosSinLocal).toBe(1);
   });
 
-  it("un pedido que falla deja a la promo sin locales, sin reintentos", async () => {
+  it("salta las promos marcadas como fallo reciente y solo marca fallo cuando los servicios respondieron", async () => {
+    const pedir: Pedir = async (_url, opciones) => {
+      if (opciones.metodo === "POST") return { ok: true, status: 200, cuerpo: '{"elements":[]}' };
+      return { ok: true, status: 200, cuerpo: "[]" };
+    };
+    const r = await geocodificar(
+      [promo("nueva", "Negocio X"), promo("saltada", "Negocio Y")],
+      [],
+      { pedir, saltar: new Set(["saltada"]) },
+    );
+    // La saltada no genera pedidos; la nueva se intenta y se marca como fallo (respondieron vacio).
+    expect(r.pedidosNominatim).toBe(1);
+    expect(r.fallaron).toEqual(["nueva"]);
+    expect(r.promosSinLocal).toBe(2);
+  });
+
+  it("cuando Overpass no responde no se marca el fallo (se reintenta manana)", async () => {
+    const pedir: Pedir = async (_url, opciones) => {
+      if (opciones.metodo === "POST") return { ok: false, status: 502, cuerpo: "" };
+      return { ok: true, status: 200, cuerpo: "[]" };
+    };
+    const r = await geocodificar([promo("p", "La Lucha")], [], { pedir });
+    expect(r.fallaron).toEqual([]);
+    expect(r.promosSinLocal).toBe(1);
+  });
+
+  it("un pedido que falla prueba cada mirror una vez y deja a la promo sin locales, sin reintentos", async () => {
     let pedidos = 0;
     const pedir: Pedir = async () => {
       pedidos++;
-      return { ok: false, status: 429, cuerpo: "" };
+      return { ok: false, status: 502, cuerpo: "" };
     };
     const r = await geocodificar([promo("p", "La Lucha")], [], { pedir });
-    // Overpass y Nominatim, uno cada uno, sin reintentos.
-    expect(pedidos).toBe(2);
+    // Un intento por mirror de Overpass y uno de Nominatim, sin reintentos.
+    expect(pedidos).toBe(4);
     expect(r.locales).toEqual([]);
     expect(r.promosSinLocal).toBe(1);
   });
