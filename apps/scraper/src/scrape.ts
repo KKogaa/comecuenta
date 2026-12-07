@@ -295,20 +295,29 @@ if (fallas === fuentes.length) {
 
 // Geocodificacion de locales con OpenStreetMap (Overpass + Nominatim, sin llaves). Cache entre
 // corridas por promo: solo se buscan promos nuevas o cuyo intento anterior fallo por servicio caido;
-// las que respondieron sin calce se saltan 30 dias.
+// las que respondieron sin calce se saltan 30 dias. Con un presupuesto de tiempo: si los servicios
+// estan lentos o caidos, la corrida termina igual con los locales de la corrida anterior y lo no
+// intentado queda para manana (nunca se marca como fallo).
 const DIAS_SALTO = 30;
+const PRESUPUESTO_GEO_MS = 10 * 60_000;
 const limiteSalto = new Date(Date.now() - DIAS_SALTO * 86400_000).toISOString();
 const saltar = new Set(fallosPrevios.filter((f) => f.intentado >= limiteSalto).map((f) => f.promoId));
-const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal, fallaron } = await geocodificar(
+const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal, fallaron, agotado } = await geocodificar(
   vigentes,
   anterioresLocales(vigentes),
-  { pausaMs: 2000, saltar },
+  { pausaMs: 2000, saltar, presupuestoMs: PRESUPUESTO_GEO_MS },
 );
 const cobertura = vigentes.length ? Math.round(((vigentes.length - promosSinLocal) / vigentes.length) * 100) : 100;
 console.log(
   `Geocodificacion: ${locales.length} locales, cobertura ${cobertura}% (${promosSinLocal} promos sin locales, ` +
     `${saltar.size} saltadas por cache de fallos), ${pedidosOverpass} lotes Overpass, ${pedidosNominatim} Nominatim`,
 );
+if (agotado) {
+  console.warn(
+    `Geocodificacion: presupuesto de ${PRESUPUESTO_GEO_MS / 60_000} min agotado; ` +
+      `${fallaron.length} promos marcadas sin local, el resto se reintenta manana. Se conservan los locales anteriores.`,
+  );
+}
 
 const hoyISO = new Date().toISOString();
 const fallos = new Map(fallosPrevios.map((f): [string, FalloGeo] => [f.promoId, f]));

@@ -199,7 +199,7 @@ export async function guardarDatos(datos: Datos, db: Client = abrir()): Promise<
       ...ESQUEMA,
       "DELETE FROM promos",
       ...datos.promos.map((p): InStatement => ({ sql: insertar, args: promoAFila(p) })),
-      // Las coordenadas cuestan dinero: se conservan entre corridas salvo promo desaparecida.
+      // Los locales cuestan consultas a OSM: se conservan entre corridas salvo promo desaparecida.
       "DELETE FROM locales WHERE promo_id NOT IN (SELECT id FROM promos)",
       ...localesAFilas(datos.locales ?? []).map(
         (args): InStatement => ({ sql: insertarLocal, args: (args as (string | number)[]) }),

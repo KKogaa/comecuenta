@@ -37,7 +37,7 @@ export interface Promo {
   imagen: string | null;
 }
 
-/** Un local (sucursal) de una promo: coordenadas obtenidas con Google Places API (New). */
+/** Un local (sucursal) de una promo: coordenadas obtenidas de OpenStreetMap. */
 export interface Local {
   promoId: string;
   nombre: string;

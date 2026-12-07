@@ -102,8 +102,9 @@ User-Agent `comecuenta/0.1 (https://github.com/KKogaa/comecuenta)` respetando su
 
 El cache es por promo: una promo ya geocodificada no se vuelve a buscar, así que la corrida diaria solo
 consulta las promos nuevas o renombradas. No todas las promos calzan (algunos nombres de banco no
-existen en OSM): el scrape registra la cobertura (% de promos con al menos un local). El mapa de la web
-usa MapLibre GL con tiles de OpenFreeMap, también sin llaves.
+existen en OSM): el scrape registra la cobertura (% de promos con al menos un local). Si Overpass o
+Nominatim no responden, la corrida conserva los locales del día anterior: la geocodificación tiene un
+presupuesto de 10 minutos y lo que no alcanzó a intentar se reintenta al día siguiente.
 
 ## Desarrollo
 

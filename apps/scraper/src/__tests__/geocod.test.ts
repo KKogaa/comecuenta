@@ -193,4 +193,43 @@ describe("geocodificar", () => {
     expect(r.locales).toEqual([]);
     expect(r.promosSinLocal).toBe(1);
   });
+
+  it("al agotarse el presupuesto se detiene, conserva los locales anteriores y no marca fallos", async () => {
+    // Un servicio que acepta la conexion y nunca responde: solo termina cuando se cancela el pedido.
+    const pedidos: string[] = [];
+    const colgado: Pedir = (url, opciones) => {
+      pedidos.push(opciones.metodo === "POST" ? "overpass" : url.split("?")[0]);
+      return new Promise((_resolver, rechazar) => {
+        // Como fetch: una senal ya vencida rechaza de inmediato.
+        if (opciones.senal?.aborted) rechazar(new Error("cancelado"));
+        else opciones.senal?.addEventListener("abort", () => rechazar(new Error("cancelado")));
+      });
+    };
+    const cacheado = { promoId: "vieja", nombre: "Norky's", direccion: "", lat: 1, lng: 2, placeId: "node/8" };
+    const inicio = Date.now();
+    const r = await geocodificar(
+      [promo("a", "La Lucha"), promo("b", "Pardos Chicken"), promo("c", "KFC"), promo("vieja", "Norky's")],
+      [cacheado],
+      { pedir: colgado, lote: 1, presupuestoMs: 200 },
+    );
+    expect(Date.now() - inicio).toBeLessThan(2000);
+    expect(r.agotado).toBe(true);
+    expect(r.locales).toEqual([cacheado]);
+    expect(r.fallaron).toEqual([]);
+    // Solo se emitió un lote (con sus espejos): los dos lotes siguientes nunca se pidieron.
+    expect(pedidos.filter((p) => p === "overpass")).toHaveLength(3);
+    expect(r.pedidosOverpass).toBe(0);
+  });
+
+  it("una respuesta de Nominatim que no es lista cuenta como servicio caido y no se marca el fallo", async () => {
+    const pedir: Pedir = async (_url, opciones) => ({
+      ok: true,
+      status: 200,
+      cuerpo: opciones.metodo === "POST" ? '{"elements":[]}' : '{"error":"rate limited"}',
+    });
+    const r = await geocodificar([promo("p", "La Lucha", ["Lima"])], [], { pedir });
+    expect(r.fallaron).toEqual([]);
+    expect(r.locales).toEqual([]);
+    expect(r.promosSinLocal).toBe(1);
+  });
 });

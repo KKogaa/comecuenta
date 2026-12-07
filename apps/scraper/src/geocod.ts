@@ -24,8 +24,17 @@ const AMENITIES = "restaurant|fast_food|cafe|bar";
 /** Fetch inyectable para poder probar sin red: cuerpo POST o nada, con headers dados. */
 export type Pedir = (
   url: string,
-  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+  opciones: {
+    metodo?: "GET" | "POST";
+    cuerpo?: string;
+    headers?: Record<string, string>;
+    /** Cancela el pedido cuando vence el presupuesto de la corrida. */
+    senal?: AbortSignal;
+  },
 ) => Promise<{ ok: boolean; status: number; cuerpo: string }>;
+
+/** Tope de cada pedido por si un servicio acepta la conexion y nunca responde. */
+export const TIMEOUT_PEDIDO_MS = 90_000;
 
 // --- Overpass ------------------------------------------------------------------------------
 
@@ -135,11 +144,13 @@ export interface OpcionesGeocod {
   pausaMs?: number;
   /** Ids de promos con intento reciente y sin locales: no se rebuscan (cache de fallos). */
   saltar?: Set<string>;
+  /** Tiempo total de la corrida; al agotarse se detiene sin marcar fallos (default 10 min). */
+  presupuestoMs?: number;
 }
 
 async function pedirJson<T>(
   url: string,
-  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string>; senal?: AbortSignal },
   pedir: Pedir,
 ): Promise<T> {
   const res = await pedir(url, { ...opciones, headers: { "User-Agent": UA, ...opciones.headers } });
@@ -150,12 +161,16 @@ async function pedirJson<T>(
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Un lote de promos -> elementos OSM. Prueba cada mirror una sola vez; si todos fallan, lanza. */
-async function buscarEnOverpass(grupo: Promo[], pedir: Pedir): Promise<{ elements: ElementoOsm[] }> {
+async function buscarEnOverpass(
+  grupo: Promo[],
+  pedir: Pedir,
+  senal: AbortSignal,
+): Promise<{ elements: ElementoOsm[] }> {
   const cuerpo = `data=${encodeURIComponent(consultaOverpass(grupo.map((p) => p.nombre)))}`;
   let ultimoError: unknown = new Error("sin mirrors");
   for (const url of OVERPASS_URLS) {
     try {
-      return await pedirJson<{ elements: ElementoOsm[] }>(url, { metodo: "POST", cuerpo }, pedir);
+      return await pedirJson<{ elements: ElementoOsm[] }>(url, { metodo: "POST", cuerpo, senal }, pedir);
     } catch (e) {
       ultimoError = e;
     }
@@ -180,9 +195,15 @@ export async function geocodificar(
   promosSinLocal: number;
   /** Promos intentadas de verdad (servicios respondieron) y sin locales: se marcan como fallo. */
   fallaron: string[];
+  /** True si el presupuesto se agoto y quedaron promos sin intentar: se reintentan manana. */
+  agotado: boolean;
 }> {
   const pedir = opciones.pedir ?? pedirHttp;
   const lote = opciones.lote ?? 15;
+  const fin = Date.now() + (opciones.presupuestoMs ?? 10 * 60_000);
+  const sinTiempo = () => Date.now() >= fin;
+  // Cada pedido vence con lo que quede del presupuesto, a lo sumo el tope propio.
+  const senal = () => AbortSignal.timeout(Math.max(1, Math.min(TIMEOUT_PEDIDO_MS, fin - Date.now())));
   const porPromo = new Map<string, Local[]>();
   for (const l of locales) {
     const lista = porPromo.get(l.promoId) ?? [];
@@ -198,11 +219,11 @@ export async function geocodificar(
 
   const pendientes = promos.filter((p) => !porPromo.has(p.id) && !opciones.saltar?.has(p.id));
 
-  for (let i = 0; i < pendientes.length; i += lote) {
+  for (let i = 0; i < pendientes.length && !sinTiempo(); i += lote) {
     const grupo = pendientes.slice(i, i + lote);
     let overpassOk = false;
     try {
-      const { elements } = await buscarEnOverpass(grupo, pedir);
+      const { elements } = await buscarEnOverpass(grupo, pedir, senal());
       pedidosOverpass++;
       overpassOk = true;
       // Un elemento puede calzar con varias promos (la misma cadena en BCP y Scotiabank).
@@ -225,15 +246,18 @@ export async function geocodificar(
 
     // Respaldo puntual con Nominatim solo cuando Overpass no trajo nada para la promo.
     for (const p of grupo) {
+      if (sinTiempo()) break;
       if (porPromo.has(p.id)) continue;
       const ciudad = p.ciudades.length === 1 ? p.ciudades[0] : "";
       try {
         // Politica de Nominatim: a lo mas 1 pedido por segundo.
-        const espera = 1000 - (Date.now() - ultimoNominatim);
+        const espera = Math.min(Math.max(0, 1000 - (Date.now() - ultimoNominatim)), fin - Date.now());
         if (espera > 0) await dormir(espera);
         ultimoNominatim = Date.now();
-        const resultados = await pedirJson<ResultadoNominatim[]>(consultaNominatim(p.nombre, ciudad), {}, pedir);
+        const resultados = await pedirJson<unknown>(consultaNominatim(p.nombre, ciudad), { senal: senal() }, pedir);
         pedidosNominatim++;
+        // Un cuerpo que no es lista (pagina de error con 200) cuenta como servicio caido, no como "sin calce".
+        if (!Array.isArray(resultados)) throw new Error(`respuesta inesperada de Nominatim: ${typeof resultados}`);
         const local = resultados.length > 0 ? resultadoALocal(p.id, p.nombre, resultados[0]) : null;
         if (local) porPromo.set(p.id, [local]);
         // Solo se marca el fallo si Overpass tambien respondio: si no, se reintenta manana.
@@ -255,6 +279,7 @@ export async function geocodificar(
     pedidosNominatim,
     promosSinLocal: promos.filter((p) => !conLocal.has(p.id)).length,
     fallaron,
+    agotado: sinTiempo(),
   };
 }
 
@@ -276,11 +301,17 @@ function elementoALocal(promoId: string, nombrePromo: string, e: ElementoOsm): L
 /** Pedir real con fetch (Node 22). */
 export async function pedirHttp(
   url: string,
-  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+  opciones: {
+    metodo?: "GET" | "POST";
+    cuerpo?: string;
+    headers?: Record<string, string>;
+    senal?: AbortSignal;
+  },
 ): Promise<{ ok: boolean; status: number; cuerpo: string }> {
   try {
     const res = await fetch(url, {
       method: opciones.metodo ?? "GET",
+      signal: opciones.senal ?? AbortSignal.timeout(TIMEOUT_PEDIDO_MS),
       headers: {
         ...opciones.headers,
         ...(opciones.metodo === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
