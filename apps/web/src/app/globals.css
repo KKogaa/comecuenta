@@ -18,7 +18,7 @@
   --scotia-suave: #fee2e2;
   --qore: #1e3a8a;
   --qore-suave: #dbeafe;
-  --foco: #c2410c;
+  --foco: #1d4ed8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -39,7 +39,7 @@
     --scotia-suave: #450a0a;
     --qore: #93c5fd;
     --qore-suave: #172554;
-    --foco: #fb923c;
+    --foco: #93c5fd;
   }
 }
 
@@ -52,7 +52,6 @@
   --color-acento: var(--acento);
   --color-sobre-acento: var(--sobre-acento);
   --color-hoy: var(--hoy);
-  --color-foco: var(--foco);
   --color-acento-suave: var(--acento-suave);
   --color-hoy-suave: var(--hoy-suave);
   --color-bcp: var(--bcp);
@@ -82,16 +81,16 @@ body {
   }
   /* Controles de 44 px de alto: se usan con el pulgar. */
   .campo-control {
-    @apply min-h-11 rounded-xl border border-borde bg-fondo px-3 py-2 text-base text-texto outline-none focus:border-acento sm:text-sm;
+    @apply min-h-11 rounded-xl border border-borde bg-fondo px-3 py-2 text-base text-texto focus:border-acento sm:text-sm;
   }
   .boton {
-    @apply min-h-11 rounded-xl border border-borde bg-panel px-4 text-sm font-medium text-texto outline-none hover:border-acento focus-visible:border-acento disabled:cursor-wait disabled:opacity-60;
+    @apply min-h-11 rounded-xl border border-borde bg-panel px-4 text-sm font-medium text-texto hover:border-acento focus-visible:border-acento disabled:cursor-wait disabled:opacity-60;
   }
   .boton-activo {
     @apply border-acento bg-acento text-sobre-acento;
   }
   .boton-primario {
-    @apply min-h-11 rounded-xl bg-acento px-5 text-base font-semibold text-sobre-acento outline-none hover:opacity-90 disabled:cursor-wait disabled:opacity-60;
+    @apply min-h-11 rounded-xl bg-acento px-5 text-base font-semibold text-sobre-acento hover:opacity-90 disabled:cursor-wait disabled:opacity-60;
   }
   .chip {
     @apply inline-flex items-center rounded-full border border-borde px-2 py-0.5 font-medium text-tenue;
@@ -120,7 +119,11 @@ body {
   .enlace {
     @apply inline-flex min-h-11 items-center font-medium text-acento hover:underline;
   }
+  .esqueleto {
+    @apply animate-pulse rounded-2xl bg-borde motion-reduce:animate-none;
+  }
 }
+
 .mapa-popup {
   display: grid;
   gap: 4px;

@@ -4,7 +4,7 @@ import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICI
 import { formatearDistancia, localesDePromos, promosCercanas, type Punto } from "@comecuenta/core/geo";
 import type { Banco, Local, Promo } from "@comecuenta/core/tipos";
 import dynamic from "next/dynamic";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useMemo, useState, useSyncExternalStore } from "react";
 import { MAPA, RADIOS_KM } from "@/lib/mapa";
 
 type EleccionDia = "hoy" | "cualquiera" | number;
@@ -55,9 +55,13 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
   );
   const visibles: { promo: Promo; distanciaKm: number | null }[] =
     cercanas ?? resultado.map((promo) => ({ promo, distanciaKm: null }));
+  // Solo se calcula en la vista de mapa; en la lista no hace falta.
   const puntosMapa = useMemo(
-    () => localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen, cercanas ? radioKm : null),
-    [cercanas, resultado, locales, origen, radioKm],
+    () =>
+      vista === "mapa"
+        ? localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen, cercanas ? radioKm : null)
+        : [],
+    [vista, cercanas, resultado, locales, origen, radioKm],
   );
   const filtrosActivos =
     (banco !== "todos" ? 1 : 0) +
@@ -108,7 +112,7 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={pedirUbicacion} disabled={ubicacion === "solicitando"} className="boton-primario">
-              {ubicacion === "solicitando" ? "Buscando tu ubicación…" : "📍 Cerca de mí"}
+              {ubicacion === "solicitando" ? "Buscando tu ubicación…" : (<><span aria-hidden="true">📍</span> Cerca de mí</>)}
             </button>
             {ubicacion === "no-disponible" && (
               <p className="text-sm text-tenue" role="status">
@@ -152,7 +156,7 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
             aria-controls="filtros"
             className="boton sm:hidden"
           >
-            Filtros{filtrosActivos > 0 && ` (${filtrosActivos})`}
+            {filtrosAbiertos ? "Ocultar" : "Filtros"}{filtrosActivos > 0 && ` (${filtrosActivos})`}
           </button>
         </div>
 
@@ -252,7 +256,7 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
       ) : visibles.length > 0 ? (
         <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {visibles.map(({ promo, distanciaKm }) => (
-            <Tarjeta key={promo.id} promo={promo} ciudad={ciudad} distanciaKm={distanciaKm} hoy={hoy} />
+            <Tarjeta key={promo.id} promo={promo} ciudad={ciudad} distanciaKm={distanciaKm} hoy={hoy} mostrarHoy={eleccionDia === "cualquiera"} />
           ))}
         </ul>
       ) : (
@@ -272,7 +276,7 @@ function EstadoVacio({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Tarjeta({ promo: p, ciudad, distanciaKm, hoy }: { promo: Promo; ciudad: string; distanciaKm: number | null; hoy: number | null }) {
+const Tarjeta = memo(function Tarjeta({ promo: p, ciudad, distanciaKm, hoy, mostrarHoy }: { promo: Promo; ciudad: string; distanciaKm: number | null; hoy: number | null; mostrarHoy: boolean }) {
   const usoUnico = /un solo uso/i.test(p.condiciones);
   const valeHoy = hoy !== null && (p.dias === null || p.dias.includes(hoy));
   return (
@@ -291,7 +295,7 @@ function Tarjeta({ promo: p, ciudad, distanciaKm, hoy }: { promo: Promo; ciudad:
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex items-start gap-3">
           {/* El descuento es lo primero que se mira: va grande y a la izquierda. */}
-          <span className="descuento shrink-0" aria-label={`Descuento ${p.porcentaje !== null ? `${p.porcentaje}%` : p.descuento}`}>
+          <span className="descuento shrink-0">
             {p.porcentaje !== null ? <>{p.porcentaje}<small>%</small></> : <small>{p.descuento}</small>}
           </span>
           <h2 className="min-w-0 text-lg font-semibold leading-snug">{p.nombre}</h2>
@@ -299,8 +303,8 @@ function Tarjeta({ promo: p, ciudad, distanciaKm, hoy }: { promo: Promo; ciudad:
 
         <div className="flex flex-wrap gap-1.5 text-xs">
           <span className={p.banco === "BCP" ? "chip chip-bcp" : "chip chip-scotia"}>{p.banco}</span>
-          {valeHoy && <span className="chip chip-hoy">Válido hoy</span>}
-          {!valeHoy && <span className="chip">{describirDias(p.dias)}</span>}
+          <span className="chip">{describirDias(p.dias)}</span>
+          {mostrarHoy && valeHoy && <span className="chip chip-hoy">Válido hoy</span>}
           {distanciaKm !== null && <span className="chip chip-acento">a {formatearDistancia(distanciaKm)}</span>}
           {p.nivelesQore?.length ? (
             <span className="chip chip-qore">
@@ -338,7 +342,7 @@ function Tarjeta({ promo: p, ciudad, distanciaKm, hoy }: { promo: Promo; ciudad:
       </div>
     </li>
   );
-}
+});
 
 function formatearFecha(iso: string): string {
   const [a, m, d] = iso.split("-");
