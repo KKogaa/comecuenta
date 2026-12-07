@@ -11,9 +11,9 @@ export default async function Home() {
     : null;
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
-      <header className="mb-8 space-y-2">
-        <h1 className="text-3xl font-bold tracking-tight">comecuenta</h1>
+    <main className="mx-auto max-w-6xl px-4 py-6 sm:py-12">
+      <header className="mb-5 space-y-1 sm:mb-8 sm:space-y-2">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">comecuenta</h1>
         <p className="max-w-2xl text-tenue">
           Restaurantes con descuento para tu cuenta sueldo BCP o Scotiabank. Por defecto ves las promos que valen hoy.
         </p>
@@ -22,9 +22,10 @@ export default async function Home() {
       {datos ? (
         <Buscador promos={datos.promos} locales={datos.locales ?? []} />
       ) : (
-        <p className="rounded-2xl border border-borde bg-panel p-6 text-tenue">
-          No pudimos cargar las promos en este momento. Intenta de nuevo en unos minutos.
-        </p>
+        <div role="alert" className="space-y-2 rounded-2xl border border-borde bg-panel p-6">
+          <h2 className="font-semibold">No pudimos cargar las promos</h2>
+          <p className="text-tenue">Intenta de nuevo en unos minutos.</p>
+        </div>
       )}
 
       <footer className="mt-12 space-y-2 border-t border-borde pt-6 text-sm text-tenue">

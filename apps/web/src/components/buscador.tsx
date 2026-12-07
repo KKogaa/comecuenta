@@ -1,10 +1,10 @@
 "use client";
 
-import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@comecuenta/core/filtros";
+import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, hoyPrimero, NOMBRES_DIA } from "@comecuenta/core/filtros";
 import { formatearDistancia, localesDePromos, promosCercanas, type Punto } from "@comecuenta/core/geo";
 import type { Banco, Local, Promo } from "@comecuenta/core/tipos";
 import dynamic from "next/dynamic";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useMemo, useState, useSyncExternalStore } from "react";
 import { MAPA, RADIOS_KM } from "@/lib/mapa";
 
 type EleccionDia = "hoy" | "cualquiera" | number;
@@ -27,6 +27,7 @@ function useHoy(): number | null {
 export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[] }) {
   const hoy = useHoy();
   const [vista, setVista] = useState<Vista>("lista");
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [origen, setOrigen] = useState<Punto | null>(null);
   const [ubicacion, setUbicacion] = useState<EstadoUbicacion>("inactiva");
   const [radioKm, setRadioKm] = useState<number>(RADIOS_KM[2]);
@@ -41,10 +42,12 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
   const dia = eleccionDia === "hoy" ? hoy : eleccionDia === "cualquiera" ? null : eleccionDia;
   const ciudades = useMemo(() => ciudadesDe(promos), [promos]);
   const resultado = useMemo(
-    () => filtrar(promos, { texto, banco, dia, ciudad, nivelQore, minimoPorcentaje: minimo, ocultarSoloCredito }),
-    [promos, texto, banco, dia, ciudad, nivelQore, minimo, ocultarSoloCredito],
+    () => hoyPrimero(
+      filtrar(promos, { texto, banco, dia, ciudad, nivelQore, minimoPorcentaje: minimo, ocultarSoloCredito }),
+      hoy,
+    ),
+    [promos, texto, banco, dia, ciudad, nivelQore, minimo, ocultarSoloCredito, hoy],
   );
-
   // Con ubicacion: promos con un local dentro del radio, de la mas cercana a la mas lejana.
   const cercanas = useMemo(
     () => (origen ? promosCercanas(resultado, locales, origen, radioKm) : null),
@@ -52,10 +55,21 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
   );
   const visibles: { promo: Promo; distanciaKm: number | null }[] =
     cercanas ?? resultado.map((promo) => ({ promo, distanciaKm: null }));
+  // Solo se calcula en la vista de mapa; en la lista no hace falta.
   const puntosMapa = useMemo(
-    () => localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen, cercanas ? radioKm : null),
-    [cercanas, resultado, locales, origen, radioKm],
+    () =>
+      vista === "mapa"
+        ? localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen, cercanas ? radioKm : null)
+        : [],
+    [vista, cercanas, resultado, locales, origen, radioKm],
   );
+  const filtrosActivos =
+    (banco !== "todos" ? 1 : 0) +
+    (eleccionDia !== "hoy" ? 1 : 0) +
+    (ciudad !== "todas" ? 1 : 0) +
+    (nivelQore !== null ? 1 : 0) +
+    (minimo !== 0 ? 1 : 0) +
+    (ocultarSoloCredito !== FILTRO_INICIAL.ocultarSoloCredito ? 1 : 0);
 
   const pedirUbicacion = () => {
     if (!navigator.geolocation) return setUbicacion("no-disponible");
@@ -75,15 +89,16 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
   };
 
   return (
-    <div className="space-y-6">
-      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-borde bg-panel p-4">
+    <div className="space-y-4 sm:space-y-6">
+      {/* Acciones principales: siempre a la vista, tambien en el telefono. */}
+      <section className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center" aria-label="Ubicacion y vista">
         {ubicacion === "listo" ? (
-          <>
-            <span className="text-sm font-medium">Cerca de ti</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="chip chip-acento">Cerca de ti</span>
             <label className="sr-only" htmlFor="radio">
               Radio de busqueda
             </label>
-            <select id="radio" value={radioKm} onChange={(e) => setRadioKm(Number(e.target.value))}>
+            <select id="radio" className="campo-control w-auto" value={radioKm} onChange={(e) => setRadioKm(Number(e.target.value))}>
               {RADIOS_KM.map((r) => (
                 <option key={r} value={r}>
                   A {r} km
@@ -93,18 +108,20 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
             <button type="button" onClick={quitarUbicacion} className="boton">
               Quitar ubicación
             </button>
-          </>
+          </div>
         ) : (
-          <button type="button" onClick={pedirUbicacion} disabled={ubicacion === "solicitando"} className="boton">
-            {ubicacion === "solicitando" ? "Buscando tu ubicación…" : "Cerca de mí"}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={pedirUbicacion} disabled={ubicacion === "solicitando"} className="boton-primario">
+              {ubicacion === "solicitando" ? "Buscando tu ubicación…" : (<><span aria-hidden="true">📍</span> Cerca de mí</>)}
+            </button>
+            {ubicacion === "no-disponible" && (
+              <p className="text-sm text-tenue" role="status">
+                No pudimos usar tu ubicación. Puedes seguir filtrando por ciudad.
+              </p>
+            )}
+          </div>
         )}
-        {ubicacion === "no-disponible" && (
-          <p className="text-sm text-tenue" role="status">
-            No pudimos usar tu ubicación. Puedes seguir filtrando por ciudad.
-          </p>
-        )}
-        <div className="ml-auto flex gap-1" role="group" aria-label="Vista">
+        <div className="flex gap-1 self-start sm:self-center" role="group" aria-label="Vista">
           {(["lista", "mapa"] as const).map((v) => (
             <button
               key={v}
@@ -119,125 +136,149 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
         </div>
       </section>
 
-      <section className="grid gap-3 rounded-2xl border border-borde bg-panel p-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="campo sm:col-span-2 lg:col-span-3">
-          <span>Restaurante</span>
-          <input
-            type="search"
-            placeholder="Busca por nombre…"
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-          />
-        </label>
-
-        <label className="campo">
-          <span>Día</span>
-          <select
-            value={String(eleccionDia)}
-            onChange={(e) => {
-              const v = e.target.value;
-              setEleccionDia(v === "hoy" || v === "cualquiera" ? v : Number(v));
-            }}
+      {/* Buscador por nombre y acceso a los filtros. */}
+      <section className="rounded-2xl border border-borde bg-panel p-3 sm:p-4">
+        <div className="flex gap-2">
+          <label className="campo flex-1">
+            <span className="sr-only">Restaurante</span>
+            <input
+              type="search"
+              placeholder="Busca por nombre…"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              className="campo-control"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => setFiltrosAbiertos(!filtrosAbiertos)}
+            aria-expanded={filtrosAbiertos}
+            aria-controls="filtros"
+            className="boton sm:hidden"
           >
-            <option value="hoy">Hoy{hoy !== null ? ` (${NOMBRES_DIA[hoy]})` : ""}</option>
-            <option value="cualquiera">Cualquier día</option>
-            {NOMBRES_DIA.map((n, i) => (
-              <option key={n} value={i}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
+            {filtrosAbiertos ? "Ocultar" : "Filtros"}{filtrosActivos > 0 && ` (${filtrosActivos})`}
+          </button>
+        </div>
 
-        <label className="campo">
-          <span>Banco</span>
-          <select value={banco} onChange={(e) => setBanco(e.target.value as Banco | "todos")}>
-            <option value="todos">BCP y Scotiabank</option>
-            <option value="BCP">BCP</option>
-            <option value="Scotiabank">Scotiabank</option>
-          </select>
-        </label>
+        <div id="filtros" className={filtrosAbiertos ? "mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" : "mt-3 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-3"}>
+          <label className="campo">
+            <span>Día</span>
+            <select
+              className="campo-control"
+              value={String(eleccionDia)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setEleccionDia(v === "hoy" || v === "cualquiera" ? v : Number(v));
+              }}
+            >
+              <option value="hoy">Hoy{hoy !== null ? ` (${NOMBRES_DIA[hoy]})` : ""}</option>
+              <option value="cualquiera">Cualquier día</option>
+              {NOMBRES_DIA.map((n, i) => (
+                <option key={n} value={i}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="campo">
-          <span>Ciudad</span>
-          <select value={ciudad} onChange={(e) => setCiudad(e.target.value)}>
-            <option value="todas">Todas</option>
-            {ciudades.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </label>
+          <label className="campo">
+            <span>Banco</span>
+            <select className="campo-control" value={banco} onChange={(e) => setBanco(e.target.value as Banco | "todos")}>
+              <option value="todos">BCP y Scotiabank</option>
+              <option value="BCP">BCP</option>
+              <option value="Scotiabank">Scotiabank</option>
+            </select>
+          </label>
 
-        <label className="campo">
-          <span>Mi nivel QORE (BCP)</span>
-          <select
-            value={nivelQore ?? ""}
-            onChange={(e) => setNivelQore(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">No sé / todos</option>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n} value={n}>
-                Nivel {n}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="campo">
+            <span>Ciudad</span>
+            <select className="campo-control" value={ciudad} onChange={(e) => setCiudad(e.target.value)}>
+              <option value="todas">Todas</option>
+              {ciudades.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
 
-        <label className="campo">
-          <span>Descuento mínimo</span>
-          <select value={minimo} onChange={(e) => setMinimo(Number(e.target.value))}>
-            {[0, 20, 30, 40, 50].map((n) => (
-              <option key={n} value={n}>
-                {n === 0 ? "Cualquiera" : `${n}% o más`}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="campo">
+            <span>Mi nivel QORE (BCP)</span>
+            <select
+              className="campo-control"
+              value={nivelQore ?? ""}
+              onChange={(e) => setNivelQore(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">No sé / todos</option>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  Nivel {n}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input
-            type="checkbox"
-            className="size-4 accent-acento"
-            checked={ocultarSoloCredito}
-            onChange={(e) => setOcultarSoloCredito(e.target.checked)}
-          />
-          Ocultar las que exigen tarjeta de crédito
-        </label>
+          <label className="campo">
+            <span>Descuento mínimo</span>
+            <select className="campo-control" value={minimo} onChange={(e) => setMinimo(Number(e.target.value))}>
+              {[0, 20, 30, 40, 50].map((n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? "Cualquiera" : `${n}% o más`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex min-h-11 items-center gap-2 self-end text-sm">
+            <input
+              type="checkbox"
+              className="size-5 accent-acento"
+              checked={ocultarSoloCredito}
+              onChange={(e) => setOcultarSoloCredito(e.target.checked)}
+            />
+            Ocultar las que exigen tarjeta de crédito
+          </label>
+        </div>
       </section>
 
       <p className="text-sm text-tenue" aria-live="polite">
-        {visibles.length} {visibles.length === 1 ? "promoción" : "promociones"}
+        <strong className="font-semibold text-texto">{visibles.length}</strong>{" "}
+        {visibles.length === 1 ? "promoción" : "promociones"}
         {cercanas && ` con un local a lo sumo a ${radioKm} km`}
         {cercanas && visibles.length < resultado.length && `. Otras ${resultado.length - visibles.length} no tienen un local conocido dentro del radio.`}
+        {vista === "lista" && visibles.length > 0 && ". Las que valen hoy aparecen primero."}
       </p>
 
       {vista === "mapa" ? (
         puntosMapa.length > 0 ? (
           <Mapa puntos={puntosMapa} origen={origen} radioKm={cercanas ? radioKm : null} />
         ) : (
-          <p className="rounded-2xl border border-borde bg-panel p-8 text-center text-sm text-tenue">
-            No hay locales que mostrar en el mapa con estos filtros.
-          </p>
+          <EstadoVacio>No hay locales que mostrar en el mapa con estos filtros.</EstadoVacio>
         )
       ) : visibles.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {visibles.map(({ promo, distanciaKm }) => (
-            <Tarjeta key={promo.id} promo={promo} ciudad={ciudad} distanciaKm={distanciaKm} />
+            <Tarjeta key={promo.id} promo={promo} ciudad={ciudad} distanciaKm={distanciaKm} hoy={hoy} mostrarHoy={eleccionDia === "cualquiera"} />
           ))}
         </ul>
       ) : (
-        <p className="rounded-2xl border border-borde bg-panel p-8 text-center text-sm text-tenue">
+        <EstadoVacio>
           {cercanas
             ? `No encontramos promociones con un local a menos de ${radioKm} km. Prueba con un radio mayor o quita la ubicación.`
-            : "No hay promociones con estos filtros."}
-        </p>
+            : "No hay promociones con estos filtros. Prueba con otro día, banco o descuento mínimo."}
+        </EstadoVacio>
       )}
     </div>
   );
 }
 
-function Tarjeta({ promo: p, ciudad, distanciaKm }: { promo: Promo; ciudad: string; distanciaKm: number | null }) {
+function EstadoVacio({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="rounded-2xl border border-dashed border-borde bg-panel p-8 text-center text-sm text-tenue">{children}</p>
+  );
+}
+
+const Tarjeta = memo(function Tarjeta({ promo: p, ciudad, distanciaKm, hoy, mostrarHoy }: { promo: Promo; ciudad: string; distanciaKm: number | null; hoy: number | null; mostrarHoy: boolean }) {
   const usoUnico = /un solo uso/i.test(p.condiciones);
+  const valeHoy = hoy !== null && (p.dias === null || p.dias.includes(hoy));
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-borde bg-panel">
       {p.imagen && (
@@ -252,50 +293,47 @@ function Tarjeta({ promo: p, ciudad, distanciaKm }: { promo: Promo; ciudad: stri
         />
       )}
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="font-semibold leading-snug">{p.nombre}</h2>
-          <span className="shrink-0 rounded-lg bg-acento px-2 py-1 text-sm font-bold text-sobre-acento">
-            {p.porcentaje !== null ? `${p.porcentaje}%` : p.descuento}
+        <div className="flex items-start gap-3">
+          {/* El descuento es lo primero que se mira: va grande y a la izquierda. */}
+          <span className="descuento shrink-0">
+            {p.porcentaje !== null ? <>{p.porcentaje}<small>%</small></> : <small>{p.descuento}</small>}
           </span>
+          <h2 className="min-w-0 text-lg font-semibold leading-snug">{p.nombre}</h2>
         </div>
 
         <div className="flex flex-wrap gap-1.5 text-xs">
-          {distanciaKm !== null && <span className="rounded-full bg-acento px-2 py-0.5 font-semibold text-sobre-acento">a {formatearDistancia(distanciaKm)}</span>}
-          <Etiqueta>{p.programa}</Etiqueta>
-          <Etiqueta>{describirDias(p.dias)}</Etiqueta>
-          {p.topeSoles !== null && <Etiqueta>Tope S/{p.topeSoles}</Etiqueta>}
+          <span className={p.banco === "BCP" ? "chip chip-bcp" : "chip chip-scotia"}>{p.banco}</span>
+          <span className="chip">{describirDias(p.dias)}</span>
+          {mostrarHoy && valeHoy && <span className="chip chip-hoy">Válido hoy</span>}
+          {distanciaKm !== null && <span className="chip chip-acento">a {formatearDistancia(distanciaKm)}</span>}
           {p.nivelesQore?.length ? (
-            <Etiqueta>
-              {p.nivelesQore.length === 5 ? "Todo nivel QORE" : `QORE nivel ${p.nivelesQore.join(", ")}`}
-            </Etiqueta>
+            <span className="chip chip-qore">
+              {p.nivelesQore.length === 5 ? "Todo nivel QORE" : `QORE ${p.nivelesQore.join(" · ")}`}
+            </span>
           ) : null}
-          {usoUnico && <Etiqueta>Un solo uso</Etiqueta>}
-          {p.soloCredito && <Etiqueta>Solo crédito</Etiqueta>}
-          {p.ciudades.length > 0 && <Etiqueta>{p.ciudades.join(", ")}</Etiqueta>}
+          {p.topeSoles !== null && <span className="chip">Tope S/{p.topeSoles}</span>}
+          {usoUnico && <span className="chip">Un solo uso</span>}
+          {p.soloCredito && <span className="chip">Solo crédito</span>}
+          {p.ciudades.length > 0 && <span className="chip">{p.ciudades.join(", ")}</span>}
         </div>
 
         <p className="text-sm text-tenue">{p.requisito}</p>
 
         {p.condiciones && (
           <details className="text-sm">
-            <summary className="cursor-pointer text-tenue hover:text-texto">Condiciones</summary>
+            <summary className="cursor-pointer rounded py-1 text-acento hover:underline">Ver condiciones</summary>
             <p className="mt-2 whitespace-pre-line text-tenue">{p.condiciones}</p>
           </details>
         )}
 
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-2 text-xs text-tenue">
           <span>{p.vigenteHasta ? `Hasta el ${formatearFecha(p.vigenteHasta)}` : "Vigencia: ver banco"}</span>
-          <span className="flex gap-3">
-            <a
-              href={enlaceMapa(p, ciudad)}
-              target="_blank"
-              rel="noreferrer"
-              className="font-medium text-acento hover:underline"
-            >
+          <span className="flex gap-4">
+            <a href={enlaceMapa(p, ciudad)} target="_blank" rel="noreferrer" className="enlace">
               Locales en Maps ↗
             </a>
             {p.url && (
-              <a href={p.url} target="_blank" rel="noreferrer" className="font-medium text-acento hover:underline">
+              <a href={p.url} target="_blank" rel="noreferrer" className="enlace">
                 Ver en {p.banco} ↗
               </a>
             )}
@@ -304,11 +342,7 @@ function Tarjeta({ promo: p, ciudad, distanciaKm }: { promo: Promo; ciudad: stri
       </div>
     </li>
   );
-}
-
-function Etiqueta({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full border border-borde px-2 py-0.5 text-tenue">{children}</span>;
-}
+});
 
 function formatearFecha(iso: string): string {
   const [a, m, d] = iso.split("-");

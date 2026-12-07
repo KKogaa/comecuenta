@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, type Filtro } from "../filtros";
+import { describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, hoyPrimero, type Filtro } from "../filtros";
 import type { Promo } from "../tipos";
 
 const promo = (p: Partial<Promo>): Promo => ({
@@ -99,5 +99,18 @@ describe("enlaceMapa", () => {
 
   it("codifica caracteres especiales", () => {
     expect(enlaceMapa({ nombre: "Pizza & Co", ciudades: [] })).toContain("Pizza%20%26%20Co");
+  });
+});
+
+describe("hoyPrimero", () => {
+  it("sube las que valen hoy sin cambiar el orden relativo del resto", () => {
+    const promos = [promo({ id: "a", dias: [2] }), promo({ id: "b", dias: null }), promo({ id: "c", dias: [1] }), promo({ id: "d", dias: [1, 2] })];
+    expect(hoyPrimero(promos, 2).map((p) => p.id)).toEqual(["a", "b", "d", "c"]);
+    expect(hoyPrimero(promos, 6).map((p) => p.id)).toEqual(["b", "a", "c", "d"]);
+  });
+
+  it("sin el dia de hoy (HTML estatico) deja la lista igual", () => {
+    const promos = [promo({ id: "a", dias: [2] }), promo({ id: "b", dias: [1] })];
+    expect(hoyPrimero(promos, null)).toBe(promos);
   });
 });
