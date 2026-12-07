@@ -37,7 +37,18 @@ export interface Promo {
   imagen: string | null;
 }
 
+/** Un local (sucursal) de una promo: coordenadas obtenidas de OpenStreetMap. */
+export interface Local {
+  promoId: string;
+  nombre: string;
+  direccion: string;
+  lat: number;
+  lng: number;
+  placeId: string;
+}
+
 export interface Datos {
   generado: string;
   promos: Promo[];
+  locales?: Local[];
 }

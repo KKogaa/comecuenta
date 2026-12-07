@@ -4,8 +4,10 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { guardarDatos, leerDatos } from "@comecuenta/core/db";
-import type { Promo } from "@comecuenta/core/tipos";
+import { guardarDatos, guardarSinLocal, leerDatos, leerSinLocal, type FalloGeo } from "@comecuenta/core/db";
+import type { Local, Promo } from "@comecuenta/core/tipos";
+import { configGeo } from "./config";
+import { geocodificar } from "./geocod";
 import { scotiaApp } from "./scotia-app";
 import {
   extraerCondiciones,
@@ -262,7 +264,10 @@ const fuentes = [
   { nombre: "scotiabank", prefijo: "scotia-", traer: scotiabank },
   { nombre: "scotiaApp", prefijo: "scotia-app-", traer: () => scotiaApp(json, process.env.SCOTIA_DNI) },
 ];
-const anteriores = (await leerDatos()).promos;
+const datosPrevios = await leerDatos();
+const anteriores = datosPrevios.promos;
+const localesPrevios = datosPrevios.locales ?? [];
+const fallosPrevios = await leerSinLocal();
 const promos: Promo[] = [];
 let fallas = 0;
 
@@ -289,4 +294,38 @@ if (fallas === fuentes.length) {
   process.exit(1);
 }
 
-await guardarDatos({ generado: new Date().toISOString(), promos: vigentes });
+// Geocodificacion de locales con OpenStreetMap (Overpass + Nominatim, sin llaves). Cache entre
+// corridas por promo: solo se buscan promos nuevas o cuyo intento anterior fallo por servicio caido;
+// las que respondieron sin calce se saltan unos dias. Con un presupuesto de tiempo: si los servicios
+// estan lentos o caidos, la corrida termina igual con los locales de la corrida anterior y lo no
+// intentado queda para manana (nunca se marca como fallo).
+const limiteSalto = new Date(Date.now() - configGeo.diasSalto * 86400_000).toISOString();
+const saltar = new Set(fallosPrevios.filter((f) => f.intentado >= limiteSalto).map((f) => f.promoId));
+const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal, fallaron, agotado, errores } =
+  await geocodificar(vigentes, anterioresLocales(vigentes), { saltar });
+const cobertura = vigentes.length ? Math.round(((vigentes.length - promosSinLocal) / vigentes.length) * 100) : 100;
+console.log(
+  `Geocodificacion: ${locales.length} locales, cobertura ${cobertura}% (${promosSinLocal} promos sin locales, ` +
+    `${saltar.size} saltadas por cache de fallos), ${pedidosOverpass} lotes Overpass, ${pedidosNominatim} Nominatim`,
+);
+if (agotado) {
+  console.warn(
+    `Geocodificacion: presupuesto de ${configGeo.presupuestoMs / 60_000} min agotado; ` +
+      "lo no intentado se reintenta manana. Se conservan los locales anteriores.",
+  );
+}
+if (errores.length > 0) console.warn(`Geocodificacion: ${errores.length} pedidos fallaron:`, errores);
+
+const hoyISO = new Date().toISOString();
+const fallos = new Map(fallosPrevios.map((f): [string, FalloGeo] => [f.promoId, f]));
+for (const id of fallaron) fallos.set(id, { promoId: id, intentado: hoyISO });
+for (const p of vigentes) if (locales.some((l) => l.promoId === p.id)) fallos.delete(p.id);
+
+await guardarDatos({ generado: hoyISO, promos: vigentes, locales });
+await guardarSinLocal([...fallos.values()]);
+
+/** Locales de la corrida anterior que siguen vigentes (clave del cache de geocodificacion). */
+function anterioresLocales(promosVigentes: Promo[]): Local[] {
+  const vigentes = new Set(promosVigentes.map((p) => p.id));
+  return localesPrevios.filter((l) => vigentes.has(l.promoId));
+}

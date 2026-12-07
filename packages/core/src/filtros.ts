@@ -1,5 +1,5 @@
 // Filtrado y orden de promos. Puro para poder probarlo; lo usan el buscador de apps/web y el MCP de apps/api.
-import type { Banco, Promo } from "./tipos";
+import type { Banco, Local, Promo } from "./tipos";
 
 export const NOMBRES_DIA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
@@ -56,6 +56,11 @@ export function describirDias(dias: number[] | null): string {
 
 export function ciudadesDe(promos: Promo[]): string[] {
   return [...new Set(promos.flatMap((p) => p.ciudades))].sort((a, b) => a.localeCompare(b, "es"));
+}
+
+/** Locales (sucursales con coordenadas) de una promo. */
+export function localesDe(locales: Local[] | undefined, promoId: string): Local[] {
+  return (locales ?? []).filter((l) => l.promoId === promoId);
 }
 
 /**

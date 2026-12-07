@@ -92,6 +92,26 @@ Para configurar el secreto en GitHub Actions: `gh secret set SCOTIA_DNI` (sin pe
 Para usar Turso en vez del archivo local basta con definir `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM promos LIMIT 10"`.
 
+### Locales y geocodificación (OpenStreetMap)
+
+Cada local (sucursal) de cada promo se geocodifica gratis con OpenStreetMap y se guarda en la tabla
+`locales` (lat, lng, dirección, id OSM): Overpass API busca todas las sucursales en Perú cuyo nombre o
+marca calza con la promo (restaurant/fast_food/cafe/bar) y Nominatim es el respaldo para lugares
+puntuales (máximo 1 pedido/segundo, sin reintentos). Ambos servicios son keyless y se usan con el
+User-Agent `comecuenta/0.1 (https://github.com/KKogaa/comecuenta)` respetando sus políticas de uso.
+
+El cache es por promo: una promo ya geocodificada no se vuelve a buscar, así que la corrida diaria solo
+consulta las promos nuevas. No todas las promos calzan (algunos nombres de banco no
+existen en OSM): el scrape registra la cobertura (% de promos con al menos un local). Si Overpass o
+Nominatim no responden, la corrida conserva los locales del día anterior: la geocodificación tiene un
+presupuesto de 10 minutos y lo que no alcanzó a intentar se reintenta al día siguiente.
+
+Los valores de la geocodificación se ajustan con variables de entorno (opcionales, con su valor por
+defecto en `apps/scraper/src/config.ts`): `GEO_PRESUPUESTO_MS`, `GEO_DIAS_SALTO`, `GEO_PAUSA_MS`,
+`GEO_LOTE`, `GEO_TIMEOUT_PEDIDO_MS`, `GEO_LIMITE_OVERPASS`, `GEO_OVERPASS_URLS`, `GEO_NOMINATIM_URL`,
+`GEO_UA`. La API y el MCP exponen los locales: `/api/promos` los trae en `locales`, `/api/promos/:id`
+y la herramienta `ver_promo` incluyen los de la promo, y `buscar_promos` devuelve `cantidadLocales`.
+
 ## Desarrollo
 
 ```bash
