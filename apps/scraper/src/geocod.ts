@@ -39,7 +39,7 @@ export function consultaOverpass(nombres: string[], limite: number = configGeo.l
       ].join("\n");
     })
     .join("\n");
-  return `[out:json][timeout:60];\narea["ISO3166-1"="PE"]->.pe;\n(\n${filtros}\n);\nout center tags ${limite};\n`;
+  return `[out:json][timeout:${Math.ceil(configGeo.timeoutPedidoMs / 1000)}];\narea["ISO3166-1"="PE"]->.pe;\n(\n${filtros}\n);\nout center tags ${limite};\n`;
 }
 
 export interface ElementoOsm {
@@ -122,10 +122,6 @@ export function resultadoALocal(promoId: string, nombrePromo: string, r: Resulta
 
 export interface OpcionesGeocod {
   pedir?: Pedir;
-  /** Nombres de promos por consulta Overpass (lote). */
-  lote?: number;
-  /** Pausa entre consultas Overpass (ms). */
-  pausaMs?: number;
   /** Ids de promos con intento reciente y sin locales: no se rebuscan (cache de fallos). */
   saltar?: Set<string>;
   /** Valores leidos del entorno; inyectar otro en pruebas. */
@@ -144,7 +140,6 @@ async function pedirJson<T>(
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Un lote de promos -> elementos OSM. Prueba cada mirror una sola vez; si todos fallan, lanza. */
 /** Un lote de promos -> elementos OSM. Prueba cada mirror una sola vez; si todos fallan, lanza.
  * Una respuesta que llega al maximo de elementos esta truncada: cuenta como fallo. */
 async function buscarEnOverpass(grupo: Promo[], pedir: Pedir, senal: AbortSignal, config: ConfigGeo): Promise<ElementoOsm[]> {
@@ -189,7 +184,7 @@ export async function geocodificar(
 }> {
   const config = opciones.config ?? configGeo;
   const pedir = opciones.pedir ?? pedirHttp;
-  const lote = opciones.lote ?? config.lote;
+  const lote = config.lote;
   const fin = Date.now() + config.presupuestoMs;
   const sinTiempo = () => Date.now() >= fin;
   // Cada pedido vence con lo que quede del presupuesto, a lo sumo el tope propio.
@@ -226,7 +221,9 @@ export async function geocodificar(
       // Sin reintentos: estas promos quedan sin locales hasta la proxima corrida.
       errores.push(mensajeDe(e));
     }
-    if (opciones.pausaMs) await dormir(opciones.pausaMs);
+    // La pausa no se pasa del presupuesto.
+    const pausa = Math.min(config.pausaMs, fin - Date.now());
+    if (pausa > 0) await dormir(pausa);
 
     // Respaldo puntual con Nominatim solo cuando Overpass no trajo nada para la promo.
     for (const p of grupo) {

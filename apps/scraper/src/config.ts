@@ -1,5 +1,8 @@
 // Configuracion de la geocodificacion, leida del entorno con valores por defecto.
-const numero = (nombre: string, porDefecto: number): number => Number(process.env[nombre]) || porDefecto;
+function numero(nombre: string, porDefecto: number): number {
+  const n = Number(process.env[nombre]);
+  return Number.isFinite(n) && n > 0 ? n : porDefecto;
+}
 const texto = (nombre: string, porDefecto: string): string => process.env[nombre] || porDefecto;
 
 export interface ConfigGeo {

@@ -211,7 +211,7 @@ describe("geocodificar", () => {
     const r = await geocodificar(
       [promo("a", "La Lucha"), promo("b", "Pardos Chicken"), promo("c", "KFC"), promo("vieja", "Norky's")],
       [cacheado],
-      { pedir: colgado, lote: 1, config: { ...configGeo, presupuestoMs: 200 } },
+      { pedir: colgado, config: { ...configGeo, presupuestoMs: 200, lote: 1 } },
     );
     expect(Date.now() - inicio).toBeLessThan(2000);
     expect(r.agotado).toBe(true);
@@ -237,6 +237,21 @@ describe("geocodificar", () => {
     expect(r.locales).toEqual([]);
     expect(r.fallaron).toEqual([]);
     expect(r.errores).toEqual(["https://b: respuesta truncada en 2 elementos"]);
+  });
+
+  it("pausa entre lotes Overpass el tiempo configurado", async () => {
+    let lotes = 0;
+    const pedir: Pedir = async (_url, opciones) => {
+      if (opciones.metodo === "POST") lotes++;
+      return { ok: true, status: 200, cuerpo: opciones.metodo === "POST" ? '{"elements":[]}' : "[]" };
+    };
+    const inicio = Date.now();
+    await geocodificar([promo("a", "Negocio X"), promo("b", "Negocio Y")], [], {
+      pedir,
+      config: { ...configGeo, lote: 1, pausaMs: 150 },
+    });
+    expect(lotes).toBe(2);
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(150);
   });
 
   it("una respuesta de Nominatim que no es lista cuenta como servicio caido y no se marca el fallo", async () => {
