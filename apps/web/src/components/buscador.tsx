@@ -1,10 +1,21 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
 import { ciudadesDe, describirDias, diaEnLima, enlaceMapa, filtrar, FILTRO_INICIAL, NOMBRES_DIA } from "@comecuenta/core/filtros";
-import type { Banco, Promo } from "@comecuenta/core/tipos";
+import { formatearDistancia, localesDePromos, promosCercanas } from "@comecuenta/core/geo";
+import type { Banco, Local, Promo } from "@comecuenta/core/tipos";
+import dynamic from "next/dynamic";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { MAPA, RADIOS_KM } from "@/lib/mapa";
 
 type EleccionDia = "hoy" | "cualquiera" | number;
+type Vista = "lista" | "mapa";
+type EstadoUbicacion = "inactiva" | "solicitando" | "listo" | "no-disponible";
+
+// El script y las teselas del mapa solo se cargan cuando se abre la vista de mapa.
+const Mapa = dynamic(() => import("./mapa"), {
+  ssr: false,
+  loading: () => <p className="py-20 text-center text-sm text-tenue">Cargando mapa…</p>,
+});
 
 const sinSuscripcion = () => () => {};
 
@@ -13,8 +24,12 @@ function useHoy(): number | null {
   return useSyncExternalStore(sinSuscripcion, () => diaEnLima(), () => null);
 }
 
-export function Buscador({ promos }: { promos: Promo[] }) {
+export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[] }) {
   const hoy = useHoy();
+  const [vista, setVista] = useState<Vista>("lista");
+  const [origen, setOrigen] = useState<{ lat: number; lng: number } | null>(null);
+  const [ubicacion, setUbicacion] = useState<EstadoUbicacion>("inactiva");
+  const [radioKm, setRadioKm] = useState<number>(RADIOS_KM[2]);
   const [texto, setTexto] = useState(FILTRO_INICIAL.texto);
   const [banco, setBanco] = useState<Banco | "todos">(FILTRO_INICIAL.banco);
   const [eleccionDia, setEleccionDia] = useState<EleccionDia>("hoy");
@@ -30,8 +45,80 @@ export function Buscador({ promos }: { promos: Promo[] }) {
     [promos, texto, banco, dia, ciudad, nivelQore, minimo, ocultarSoloCredito],
   );
 
+  // Con ubicacion: promos con un local dentro del radio, de la mas cercana a la mas lejana.
+  const cercanas = useMemo(
+    () => (origen ? promosCercanas(resultado, locales, origen, radioKm) : null),
+    [resultado, locales, origen, radioKm],
+  );
+  const visibles: { promo: Promo; distanciaKm: number | null }[] =
+    cercanas ?? resultado.map((promo) => ({ promo, distanciaKm: null }));
+  const puntosMapa = useMemo(
+    () => localesDePromos(cercanas ? cercanas.map((c) => c.promo) : resultado, locales, origen),
+    [cercanas, resultado, locales, origen],
+  );
+
+  const pedirUbicacion = () => {
+    if (!navigator.geolocation) return setUbicacion("no-disponible");
+    setUbicacion("solicitando");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setOrigen({ lat: coords.latitude, lng: coords.longitude });
+        setUbicacion("listo");
+      },
+      () => setUbicacion("no-disponible"),
+      { timeout: MAPA.timeoutUbicacionMs, maximumAge: 300_000 },
+    );
+  };
+  const quitarUbicacion = () => {
+    setOrigen(null);
+    setUbicacion("inactiva");
+  };
+
   return (
     <div className="space-y-6">
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-borde bg-panel p-4">
+        {ubicacion === "listo" ? (
+          <>
+            <span className="text-sm font-medium">Cerca de ti</span>
+            <label className="sr-only" htmlFor="radio">
+              Radio de busqueda
+            </label>
+            <select id="radio" value={radioKm} onChange={(e) => setRadioKm(Number(e.target.value))}>
+              {RADIOS_KM.map((r) => (
+                <option key={r} value={r}>
+                  A {r} km
+                </option>
+              ))}
+            </select>
+            <button type="button" onClick={quitarUbicacion} className="boton">
+              Quitar ubicación
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={pedirUbicacion} disabled={ubicacion === "solicitando"} className="boton">
+            {ubicacion === "solicitando" ? "Buscando tu ubicación…" : "Cerca de mí"}
+          </button>
+        )}
+        {ubicacion === "no-disponible" && (
+          <p className="text-sm text-tenue" role="status">
+            No pudimos usar tu ubicación. Puedes seguir filtrando por ciudad.
+          </p>
+        )}
+        <div className="ml-auto flex gap-1" role="group" aria-label="Vista">
+          {(["lista", "mapa"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => setVista(v)}
+              aria-pressed={vista === v}
+              className={"boton" + (vista === v ? " boton-activo" : "")}
+            >
+              {v === "lista" ? "Lista" : "Mapa"}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="grid gap-3 rounded-2xl border border-borde bg-panel p-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className="campo sm:col-span-2 lg:col-span-3">
           <span>Restaurante</span>
@@ -119,19 +206,37 @@ export function Buscador({ promos }: { promos: Promo[] }) {
       </section>
 
       <p className="text-sm text-tenue" aria-live="polite">
-        {resultado.length} {resultado.length === 1 ? "promoción" : "promociones"}
+        {visibles.length} {visibles.length === 1 ? "promoción" : "promociones"}
+        {cercanas && ` con un local a lo sumo a ${radioKm} km`}
+        {cercanas && visibles.length < resultado.length && `. Otras ${resultado.length - visibles.length} no tienen un local conocido dentro del radio.`}
       </p>
 
-      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {resultado.map((p) => (
-          <Tarjeta key={p.id} promo={p} ciudad={ciudad} />
-        ))}
-      </ul>
+      {vista === "mapa" ? (
+        puntosMapa.length > 0 ? (
+          <Mapa puntos={puntosMapa} origen={origen} />
+        ) : (
+          <p className="rounded-2xl border border-borde bg-panel p-8 text-center text-sm text-tenue">
+            No hay locales que mostrar en el mapa con estos filtros.
+          </p>
+        )
+      ) : visibles.length > 0 ? (
+        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {visibles.map(({ promo, distanciaKm }) => (
+            <Tarjeta key={promo.id} promo={promo} ciudad={ciudad} distanciaKm={distanciaKm} />
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-2xl border border-borde bg-panel p-8 text-center text-sm text-tenue">
+          {cercanas
+            ? `No encontramos promociones con un local a menos de ${radioKm} km. Prueba con un radio mayor o quita la ubicación.`
+            : "No hay promociones con estos filtros."}
+        </p>
+      )}
     </div>
   );
 }
 
-function Tarjeta({ promo: p, ciudad }: { promo: Promo; ciudad: string }) {
+function Tarjeta({ promo: p, ciudad, distanciaKm }: { promo: Promo; ciudad: string; distanciaKm: number | null }) {
   const usoUnico = /un solo uso/i.test(p.condiciones);
   return (
     <li className="flex flex-col overflow-hidden rounded-2xl border border-borde bg-panel">
@@ -155,6 +260,7 @@ function Tarjeta({ promo: p, ciudad }: { promo: Promo; ciudad: string }) {
         </div>
 
         <div className="flex flex-wrap gap-1.5 text-xs">
+          {distanciaKm !== null && <span className="rounded-full bg-acento px-2 py-0.5 font-semibold text-sobre-acento">a {formatearDistancia(distanciaKm)}</span>}
           <Etiqueta>{p.programa}</Etiqueta>
           <Etiqueta>{describirDias(p.dias)}</Etiqueta>
           {p.topeSoles !== null && <Etiqueta>Tope S/{p.topeSoles}</Etiqueta>}

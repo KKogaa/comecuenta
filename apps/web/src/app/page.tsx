@@ -20,7 +20,7 @@ export default async function Home() {
       </header>
 
       {datos ? (
-        <Buscador promos={datos.promos} />
+        <Buscador promos={datos.promos} locales={datos.locales ?? []} />
       ) : (
         <p className="rounded-2xl border border-borde bg-panel p-6 text-tenue">
           No pudimos cargar las promos en este momento. Intenta de nuevo en unos minutos.
