@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { guardarDatos, leerDatos } from "@comecuenta/core/db";
 import type { Promo } from "@comecuenta/core/tipos";
+import { scotiaApp } from "./scotia-app";
 import {
   extraerCondiciones,
   fechaISO,
@@ -18,8 +19,6 @@ import {
 const BCP = "https://www.viabcp.com";
 const FEED_BCP = `${BCP}/wcm/connect/resources/data/beneficios-tc`;
 const SCOTIA_CDN = "https://cdn.aglty.io/scotiabank-peru/";
-// API privada del app Scotiabank Beneficios ("Quiero"), ver scotia-re/NOTAS-API.md.
-const SCOTIA_WS = "https://beneficios.scotiabank.com.pe/quieroWS/";
 const UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 comecuenta/0.1";
 
@@ -230,84 +229,6 @@ async function scotiabank(): Promise<Promo[]> {
     });
 }
 
-// --- Scotiabank: app Beneficios ("Quiero") via API privada -----------------------------
-
-// La API exige login por DNI con sesion unica: si el usuario abrio el app del telefono
-// hace menos de ~30 min, el login devuelve 409 y esta fuente falla (se conserva lo anterior).
-// Requiere la variable de entorno SCOTIA_DNI. Detalle de endpoints en scotia-re/NOTAS-API.md.
-
-interface RespuestaLoginScotia {
-  response?: boolean;
-  token?: string;
-  message?: string;
-}
-
-interface ComercioScotia {
-  idBeneficio: string;
-  nombreComercio: string;
-  ofertaLiteralDisponible: string;
-  categoriaComercio: string;
-  tipoComercio: string;
-  imagenBeneficio: string;
-  imagenComercio: string;
-}
-
-interface RespuestaBeneficiosScotia {
-  response: boolean;
-  comercios: { comercioOptimizado: ComercioScotia[] };
-}
-
-const capitalizar = (nombre: string) =>
-  nombre
-    .toLowerCase()
-    .replace(/\b([a-záéíóúñ])(\w*)/g, (_, a: string, b: string) => a.toUpperCase() + b);
-
-async function scotiaApp(): Promise<Promo[]> {
-  const dni = process.env.SCOTIA_DNI;
-  if (!dni) throw new Error("SCOTIA_DNI no esta configurado");
-
-  const login = await json<RespuestaLoginScotia>(`${SCOTIA_WS}auth/login`, {
-    metodo: "POST",
-    cuerpo: JSON.stringify({ numeroDocumento: dni, tipoDocumento: "0001" }),
-  });
-  if (!login.response || !login.token) throw new Error(`login scotia: ${login.message ?? "sin token"}`);
-
-  try {
-    const { comercios } = await json<RespuestaBeneficiosScotia>(
-      `${SCOTIA_WS}api/listarBeneficios?idCategoria=1&grupoDescuento=00&idCampana=0000&codigoTicket=00&departamento=99&provincia=99&distrito=99`,
-      { token: login.token },
-    );
-    return comercios.comercioOptimizado.map((c) => {
-      const oferta = c.ofertaLiteralDisponible.trim();
-      return {
-        id: `scotia-app-${c.idBeneficio}`,
-        banco: "Scotiabank",
-        programa: "Scotiabank Beneficios",
-        nombre: capitalizar(c.nombreComercio.trim()),
-        descuento: oferta,
-        porcentaje: parsePorcentaje(oferta),
-        ciudades: [],
-        dias: null,
-        topeSoles: null,
-        nivelesQore: null,
-        requisito: "Sueldo en Scotiabank · débito o crédito Scotiabank · app Scotiabank Beneficios",
-        soloCredito: false,
-        condiciones: `${oferta} · ${c.categoriaComercio} (${c.tipoComercio}) · ver app Scotiabank Beneficios`,
-        vigenteHasta: null,
-        url: null,
-        imagen: c.imagenBeneficio || c.imagenComercio || null,
-      } satisfies Promo;
-    });
-  } finally {
-    // Liberamos la sesion para no bloquear el app del telefono (sesion unica por DNI).
-    await traer(`${SCOTIA_WS}api/logout`, {
-      metodo: "POST",
-      cuerpo: JSON.stringify({ tokenSession: login.token }),
-      token: login.token,
-    }).catch(() => {});
-  }
-}
-
 // --- Cargadas a mano (app Scotiabank Beneficios) ---------------------------------------
 
 function manuales(): Promo[] {
@@ -339,7 +260,7 @@ const fuentes = [
   { nombre: "qore", prefijo: "bcp-qore-", traer: qore },
   { nombre: "tarjetasBcp", prefijo: "bcp-tc-", traer: tarjetasBcp },
   { nombre: "scotiabank", prefijo: "scotia-", traer: scotiabank },
-  { nombre: "scotiaApp", prefijo: "scotia-app-", traer: scotiaApp },
+  { nombre: "scotiaApp", prefijo: "scotia-app-", traer: () => scotiaApp(json, process.env.SCOTIA_DNI) },
 ];
 const anteriores = (await leerDatos()).promos;
 const promos: Promo[] = [];
