@@ -45,6 +45,13 @@ export function filtrar(promos: Promo[], f: Filtro): Promo[] {
     .sort((a, b) => (b.porcentaje ?? 0) - (a.porcentaje ?? 0) || a.nombre.localeCompare(b.nombre, "es"));
 }
 
+/** Las promos que valen hoy suben al inicio; el resto conserva su orden. */
+export function hoyPrimero(promos: Promo[], hoy: number | null): Promo[] {
+  if (hoy === null) return promos;
+  const valeHoy = (p: Promo) => p.dias === null || p.dias.includes(hoy);
+  return [...promos.filter(valeHoy), ...promos.filter((p) => !valeHoy(p))];
+}
+
 /** [1,2,3,4,5] -> "Lun a Vie", [2] -> "Solo Mar", null -> "Todos los días". */
 export function describirDias(dias: number[] | null): string {
   if (!dias) return "Todos los días";

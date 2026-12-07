@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+/* Tokens: primitivos y luego semanticos, para que el modo oscuro solo cambie los primitivos. */
 :root {
   --fondo: #f7f5f2;
   --panel: #ffffff;
@@ -8,6 +9,16 @@
   --tenue: #6b655d;
   --acento: #c2410c;
   --sobre-acento: #ffffff;
+  --acento-suave: #fff1e8;
+  --hoy: #166534;
+  --hoy-suave: #dcfce7;
+  --bcp: #9a3412;
+  --bcp-suave: #ffedd5;
+  --scotia: #b91c1c;
+  --scotia-suave: #fee2e2;
+  --qore: #1e3a8a;
+  --qore-suave: #dbeafe;
+  --foco: #c2410c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,9 +27,19 @@
     --panel: #1e1c1a;
     --borde: #34312d;
     --texto: #f1ede7;
-    --tenue: #a39d94;
+    --tenue: #b5afa6;
     --acento: #fb923c;
     --sobre-acento: #1d1b18;
+    --acento-suave: #3a2416;
+    --hoy: #86efac;
+    --hoy-suave: #14532d;
+    --bcp: #fdba74;
+    --bcp-suave: #431407;
+    --scotia: #fca5a5;
+    --scotia-suave: #450a0a;
+    --qore: #93c5fd;
+    --qore-suave: #172554;
+    --foco: #fb923c;
   }
 }
 
@@ -30,11 +51,26 @@
   --color-tenue: var(--tenue);
   --color-acento: var(--acento);
   --color-sobre-acento: var(--sobre-acento);
+  --color-hoy: var(--hoy);
+  --color-foco: var(--foco);
+  --color-acento-suave: var(--acento-suave);
+  --color-hoy-suave: var(--hoy-suave);
+  --color-bcp: var(--bcp);
+  --color-bcp-suave: var(--bcp-suave);
+  --color-scotia: var(--scotia);
+  --color-scotia-suave: var(--scotia-suave);
+  --color-qore: var(--qore);
+  --color-qore-suave: var(--qore-suave);
 }
 
 body {
   background: var(--fondo);
   color: var(--texto);
+}
+
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
 }
 
 @layer components {
@@ -44,18 +80,47 @@ body {
   .campo > span {
     @apply font-medium text-tenue;
   }
-  .campo input,
-  .campo select {
-    @apply rounded-lg border border-borde bg-fondo px-3 py-2 text-texto outline-none focus:border-acento;
+  /* Controles de 44 px de alto: se usan con el pulgar. */
+  .campo-control {
+    @apply min-h-11 rounded-xl border border-borde bg-fondo px-3 py-2 text-base text-texto outline-none focus:border-acento sm:text-sm;
   }
   .boton {
-    @apply rounded-lg border border-borde bg-fondo px-3 py-2 text-sm font-medium text-texto outline-none hover:border-acento focus-visible:border-acento disabled:cursor-wait disabled:opacity-60;
+    @apply min-h-11 rounded-xl border border-borde bg-panel px-4 text-sm font-medium text-texto outline-none hover:border-acento focus-visible:border-acento disabled:cursor-wait disabled:opacity-60;
   }
   .boton-activo {
     @apply border-acento bg-acento text-sobre-acento;
   }
+  .boton-primario {
+    @apply min-h-11 rounded-xl bg-acento px-5 text-base font-semibold text-sobre-acento outline-none hover:opacity-90 disabled:cursor-wait disabled:opacity-60;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full border border-borde px-2 py-0.5 font-medium text-tenue;
+  }
+  .chip-acento {
+    @apply border-transparent bg-acento-suave text-acento;
+  }
+  .chip-hoy {
+    @apply border-transparent bg-hoy-suave text-hoy;
+  }
+  .chip-bcp {
+    @apply border-transparent bg-bcp-suave text-bcp;
+  }
+  .chip-scotia {
+    @apply border-transparent bg-scotia-suave text-scotia;
+  }
+  .chip-qore {
+    @apply border-transparent bg-qore-suave text-qore;
+  }
+  .descuento {
+    @apply grid min-w-20 place-items-center rounded-xl bg-acento px-2 py-1 text-2xl font-bold leading-none text-sobre-acento sm:text-3xl;
+  }
+  .descuento small {
+    @apply text-sm font-semibold;
+  }
+  .enlace {
+    @apply inline-flex min-h-11 items-center font-medium text-acento hover:underline;
+  }
 }
-
 .mapa-popup {
   display: grid;
   gap: 4px;
