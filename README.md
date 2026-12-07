@@ -76,22 +76,27 @@ claude mcp add --transport http comecuenta http://localhost:8787/mcp
 claude mcp add comecuenta -- npm run -s --prefix /ruta/a/comecuenta mcp
 ```
 
-## Flujo de datos
+## Flujo de datos y despliegue
 
-1. `.github/workflows/scrape.yml` corre todos los días a las 06:00 (Lima) y ejecuta `npm run scrape`.
-2. Guarda las promos en `data/promos.db` (SQLite, esquema en `packages/core/src/db.ts`) y, si cambió, lo
-   commitea en `main`.
-3. La API lee la base en cada pedido, así que muestra lo nuevo apenas tiene el archivo actualizado. La web
-   la consulta en cada visita (`API_URL`, por defecto `http://localhost:8787`).
+1. `.github/workflows/scrape.yml` corre todos los días a las 06:00 (Lima) y ejecuta `npm run scrape` con el
+   secreto `SCOTIA_DNI` de GitHub Actions.
+2. Guarda las promos en `data/promos.db` (SQLite, esquema en `packages/core/src/db.ts`) y, si cambió, hace
+   commit y push en `main`.
+3. Vercel (proyecto único apuntando a `apps/web`, ver [ADR-0001](docs/adr/0001-despliegue-vercel-proyecto-unico.md))
+   despliega automáticamente cada push a `main`. Las funciones serverless de Next.js montan la app Hono de
+   `@comecuenta/api` en `/api/*` y `/mcp` y empaquetan `data/promos.db` en modo solo lectura mediante
+   `outputFileTracingIncludes`.
+4. En cada visita la web consulta la API en proceso (o por HTTP si `API_URL` está definida).
 
+Para configurar el secreto en GitHub Actions: `gh secret set SCOTIA_DNI` (sin pegarlo en archivos ni logs).
 Para usar Turso en vez del archivo local basta con definir `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM promos LIMIT 10"`.
 
 ## Desarrollo
 
 ```bash
-npm install
+npm ci
 npm run scrape   # refresca data/promos.db (~2 min, 4 pedidos en paralelo)
 npm run dev      # API en :8787 y web en :3000
-npm run typecheck && npm run test && npm run lint
+npm run typecheck && npm run test && npm run lint && npm run build
 ```
