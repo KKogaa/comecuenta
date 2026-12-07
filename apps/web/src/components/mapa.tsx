@@ -7,7 +7,7 @@ import { enlaceGoogleMaps, type Punto } from "@comecuenta/core/geo";
 import type { Local, Promo } from "@comecuenta/core/tipos";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { MAPA } from "@/lib/mapa";
 
 export type PuntoMapa = Local & { promo: Promo; distanciaKm: number | null };
@@ -46,6 +46,13 @@ function htmlPopup(p: GeoJSON.GeoJsonProperties): string {
 
 const mismoPunto = (a: Punto | null, b: Punto | null): boolean => a?.lat === b?.lat && a?.lng === b?.lng;
 
+/** True si al menos un pin cae dentro de lo que se ve ahora. */
+function hayPinesALaVista(m: maplibregl.Map, puntos: PuntoMapa[]): boolean {
+  if (puntos.length === 0) return true;
+  const caja = m.getBounds();
+  return puntos.some((p) => caja.contains([p.lng, p.lat]));
+}
+
 /** Rectangulo que contiene todos los puntos, como lo pide fitBounds. */
 function limites(puntos: LngLat[]): [LngLat, LngLat] | null {
   if (puntos.length === 0) return null;
@@ -83,8 +90,16 @@ const CAPAS: maplibregl.LayerSpecification[] = [
 ];
 
 /** Actualiza los pines y encuadra lo visible; no hace nada hasta que el estilo cargo. */
-function repintar(m: maplibregl.Map, puntos: PuntoMapa[], origen: Punto | null, reencuadrar: boolean): void {
-  m.getContainer().querySelectorAll(".maplibregl-popup").forEach((p) => p.remove());
+function repintar(
+  m: maplibregl.Map,
+  popup: RefObject<maplibregl.Popup | null>,
+  puntos: PuntoMapa[],
+  origen: Punto | null,
+  reencuadrar: boolean,
+): void {
+  // El popup abierto puede quedar obsoleto con los datos nuevos.
+  popup.current?.remove();
+  popup.current = null;
   if (!m.getSource(FUENTE)) return;
   const datos = aGeoJSON(puntos);
   (m.getSource(FUENTE) as maplibregl.GeoJSONSource).setData(datos);
@@ -97,14 +112,16 @@ function repintar(m: maplibregl.Map, puntos: PuntoMapa[], origen: Punto | null, 
 // El bundler no resuelve el worker que MapLibre deduce de import.meta.url: se le da una URL propia.
 maplibregl.setWorkerUrl(MAPA.workerUrl);
 
-export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: Punto | null }) {
+export default function Mapa({ puntos, origen, radioKm }: { puntos: PuntoMapa[]; origen: Punto | null; radioKm: number | null }) {
   const contenedor = useRef<HTMLDivElement>(null);
   const mapa = useRef<maplibregl.Map | null>(null);
   const marcador = useRef<maplibregl.Marker | null>(null);
+  const popup = useRef<maplibregl.Popup | null>(null);
   // Lo ultimo que se quiere ver en el mapa, para cuando el estilo recien termina de cargar.
-  const pendiente = useRef<{ puntos: PuntoMapa[]; origen: Punto | null }>({ puntos, origen });
-  // El encuadre se repite solo al cambiar la ubicacion o la primera vez, no con cada letra del buscador.
-  const encuadradoCon = useRef<Punto | null | undefined>(undefined);
+  const pendiente = useRef<{ puntos: PuntoMapa[]; origen: Punto | null; radioKm: number | null }>({ puntos, origen, radioKm });
+  // Lo ultimo que se encuadro. Se reencuadra al cambiar la ubicacion o el radio, y con un filtro que
+  // deja todos los pines fuera de la vista; no con cada letra del buscador.
+  const encuadradoCon = useRef<{ origen: Punto | null; radioKm: number | null } | undefined>(undefined);
 
   // Se crea una sola vez; las capas se agregan cuando el estilo termino de cargar.
   useEffect(() => {
@@ -130,16 +147,16 @@ export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: 
       for (const capa of CAPAS) m.addLayer(capa);
       m.on("click", "locales", (e) => {
         const f = e.features?.[0];
-        if (f?.geometry?.type === "Point") {
-          new maplibregl.Popup({ closeButton: true }).setLngLat(e.lngLat).setHTML(htmlPopup(f.properties)).addTo(m);
-        }
+        if (f?.geometry?.type !== "Point") return;
+        popup.current?.remove();
+        popup.current = new maplibregl.Popup({ closeButton: true }).setLngLat(e.lngLat).setHTML(htmlPopup(f.properties)).addTo(m);
       });
       m.on("click", "grupos", (e) => {
         if (e.features?.[0]?.geometry?.type === "Point") m.easeTo({ center: e.lngLat, zoom: m.getZoom() + 2 });
       });
       m.on("mouseenter", "locales", () => (m.getCanvas().style.cursor = "pointer"));
       m.on("mouseleave", "locales", () => (m.getCanvas().style.cursor = ""));
-      repintar(m, pendiente.current.puntos, pendiente.current.origen, true);
+      repintar(m, popup, pendiente.current.puntos, pendiente.current.origen, true);
     };
     if (m.isStyleLoaded()) pintar();
     else m.once("load", pintar);
@@ -148,16 +165,20 @@ export default function Mapa({ puntos, origen }: { puntos: PuntoMapa[]; origen: 
       m.remove();
       mapa.current = null;
       marcador.current = null;
+      popup.current = null;
     };
   }, []);
 
   // Cada cambio de filtro o de ubicacion repinta y reencuadra.
   useEffect(() => {
-    const reencuadrar = encuadradoCon.current === undefined || !mismoPunto(encuadradoCon.current, origen);
-    encuadradoCon.current = origen;
-    pendiente.current = { puntos, origen };
-    if (mapa.current) repintar(mapa.current, puntos, origen, reencuadrar);
-  }, [puntos, origen]);
+    const anterior = encuadradoCon.current;
+    encuadradoCon.current = { origen, radioKm };
+    pendiente.current = { puntos, origen, radioKm };
+    if (!mapa.current) return;
+    const cambioVista =
+      anterior === undefined || !mismoPunto(anterior.origen, origen) || anterior.radioKm !== radioKm;
+    repintar(mapa.current, popup, puntos, origen, cambioVista || !hayPinesALaVista(mapa.current, puntos));
+  }, [puntos, origen, radioKm]);
 
   // Marca la ubicacion del usuario cuando se conoce.
   useEffect(() => {

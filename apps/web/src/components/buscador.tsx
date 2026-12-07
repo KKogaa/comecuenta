@@ -213,7 +213,7 @@ export function Buscador({ promos, locales }: { promos: Promo[]; locales: Local[
 
       {vista === "mapa" ? (
         puntosMapa.length > 0 ? (
-          <Mapa puntos={puntosMapa} origen={origen} />
+          <Mapa puntos={puntosMapa} origen={origen} radioKm={cercanas ? radioKm : null} />
         ) : (
           <p className="rounded-2xl border border-borde bg-panel p-8 text-center text-sm text-tenue">
             No hay locales que mostrar en el mapa con estos filtros.
