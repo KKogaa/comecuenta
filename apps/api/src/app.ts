@@ -1,6 +1,7 @@
 // API HTTP: REST para la web y MCP (Streamable HTTP, sin sesion) en /mcp.
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { leerDatos, type Client } from "@comecuenta/core/db";
+import { localesDe } from "@comecuenta/core/filtros";
 import { Hono } from "hono";
 import { crearServidorMcp } from "./mcp";
 
@@ -14,8 +15,9 @@ export function crearApp(db: Client): Hono {
   app.get("/api/promos", async (c) => c.json(await obtenerDatos()));
 
   app.get("/api/promos/:id", async (c) => {
-    const promo = (await obtenerDatos()).promos.find((p) => p.id === c.req.param("id"));
-    return promo ? c.json(promo) : c.json({ error: "No existe la promo" }, 404);
+    const datos = await obtenerDatos();
+    const promo = datos.promos.find((p) => p.id === c.req.param("id"));
+    return promo ? c.json({ ...promo, locales: localesDe(datos.locales, promo.id) }) : c.json({ error: "No existe la promo" }, 404);
   });
 
   // Sin sesion: un servidor y un transporte nuevos por pedido, como recomienda el SDK.

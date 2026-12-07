@@ -1,13 +1,13 @@
 // Servidor MCP: deja que un asistente (Claude, etc.) busque promos con las mismas reglas que la web.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ciudadesDe, describirDias, diaEnLima, filtrar, FILTRO_INICIAL } from "@comecuenta/core/filtros";
+import { ciudadesDe, describirDias, diaEnLima, filtrar, FILTRO_INICIAL, localesDe } from "@comecuenta/core/filtros";
 import type { Datos, Promo } from "@comecuenta/core/tipos";
 import { z } from "zod";
 
 const DIAS = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"] as const;
 
 /** Lo justo para elegir; el detalle completo (condiciones) sale de ver_promo. */
-const resumen = (p: Promo) => ({
+const resumen = (p: Promo, locales: number) => ({
   id: p.id,
   nombre: p.nombre,
   banco: p.banco,
@@ -19,6 +19,7 @@ const resumen = (p: Promo) => ({
   nivelesQore: p.nivelesQore,
   soloCredito: p.soloCredito,
   vigenteHasta: p.vigenteHasta,
+  locales,
 });
 
 const json = (valor: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(valor, null, 1) }] });
@@ -33,7 +34,7 @@ export function crearServidorMcp(obtenerDatos: () => Promise<Datos>): McpServer 
       title: "Buscar promos de restaurantes",
       description:
         "Busca restaurantes en Peru con descuento para cuenta sueldo BCP (QORE) o Scotiabank. " +
-        "Ordena por mayor descuento. Usa ver_promo para leer las condiciones completas.",
+        "Ordena por mayor descuento. Usa ver_promo para leer las condiciones completas y los locales con coordenadas.",
       inputSchema: {
         texto: z.string().optional().describe("Parte del nombre del restaurante"),
         banco: z.enum(["BCP", "Scotiabank"]).optional(),
@@ -50,7 +51,7 @@ export function crearServidorMcp(obtenerDatos: () => Promise<Datos>): McpServer 
       annotations: soloLectura,
     },
     async (a) => {
-      const { promos } = await obtenerDatos();
+      const { promos, locales } = await obtenerDatos();
       const dia = a.dia === "hoy" ? diaEnLima() : a.dia === "cualquiera" ? null : DIAS.indexOf(a.dia);
       const encontradas = filtrar(promos, {
         ...FILTRO_INICIAL,
@@ -62,7 +63,7 @@ export function crearServidorMcp(obtenerDatos: () => Promise<Datos>): McpServer 
         minimoPorcentaje: a.descuentoMinimo,
         ocultarSoloCredito: !a.incluirSoloCredito,
       });
-      return json({ total: encontradas.length, promos: encontradas.slice(0, a.limite).map(resumen) });
+      return json({ total: encontradas.length, promos: encontradas.slice(0, a.limite).map((p) => resumen(p, localesDe(locales, p.id).length)) });
     },
   );
 
@@ -70,14 +71,15 @@ export function crearServidorMcp(obtenerDatos: () => Promise<Datos>): McpServer 
     "ver_promo",
     {
       title: "Ver detalle de una promo",
-      description: "Detalle completo de una promo por id, con condiciones, requisito y enlace al banco.",
+      description: "Detalle completo de una promo por id, con condiciones, requisito, enlace al banco y sus locales (lat, lng).",
       inputSchema: { id: z.string().describe("id devuelto por buscar_promos") },
       annotations: soloLectura,
     },
     async ({ id }) => {
-      const promo = (await obtenerDatos()).promos.find((p) => p.id === id);
+      const datos = await obtenerDatos();
+      const promo = datos.promos.find((p) => p.id === id);
       if (!promo) return { ...json({ error: `No existe la promo ${id}` }), isError: true };
-      return json({ ...promo, diasTexto: describirDias(promo.dias) });
+      return json({ ...promo, diasTexto: describirDias(promo.dias), locales: localesDe(datos.locales, id) });
     },
   );
 

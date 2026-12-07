@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { abrir, guardarDatos } from "@comecuenta/core/db";
-import type { Datos, Promo } from "@comecuenta/core/tipos";
+import type { Datos, Local, Promo } from "@comecuenta/core/tipos";
 import { beforeAll, describe, expect, it } from "vitest";
 import { crearApp } from "../app";
 
@@ -34,7 +34,12 @@ const promos = [
 const db = abrir(":memory:");
 const app = crearApp(db);
 
-beforeAll(() => guardarDatos({ generado: "2026-10-11T11:00:00.000Z", promos }, db));
+const locales: Local[] = [
+  { promoId: "bcp-qore-1", nombre: "Pardos Chicken Miraflores", direccion: "Lima", lat: -12.12, lng: -77.03, placeId: "node/1" },
+  { promoId: "bcp-qore-1", nombre: "Pardos Chicken San Isidro", direccion: "Lima", lat: -12.1, lng: -77.04, placeId: "node/2" },
+];
+
+beforeAll(() => guardarDatos({ generado: "2026-10-11T11:00:00.000Z", promos, locales }, db));
 
 describe("REST", () => {
   it("devuelve todas las promos con la fecha de la corrida", async () => {
@@ -43,10 +48,12 @@ describe("REST", () => {
     const datos = (await res.json()) as Datos;
     expect(datos.generado).toBe("2026-10-11T11:00:00.000Z");
     expect(datos.promos).toHaveLength(3);
+    expect(datos.locales).toEqual(locales);
   });
 
   it("devuelve una promo por id o 404", async () => {
-    expect(await (await app.request("/api/promos/scotia-3")).json()).toMatchObject({ nombre: "Tambo" });
+    expect(await (await app.request("/api/promos/scotia-3")).json()).toMatchObject({ nombre: "Tambo", locales: [] });
+    expect(await (await app.request("/api/promos/bcp-qore-1")).json()).toMatchObject({ nombre: "Pardos", locales });
     expect((await app.request("/api/promos/no-existe")).status).toBe(404);
   });
 });
@@ -82,13 +89,13 @@ describe("MCP", () => {
     const conCredito = texto(
       await cliente.callTool({ name: "buscar_promos", arguments: { incluirSoloCredito: true, limite: 1 } }),
     );
-    expect(conCredito).toMatchObject({ total: 3, promos: [{ nombre: "Pardos", dias: "Solo Mar" }] });
+    expect(conCredito).toMatchObject({ total: 3, promos: [{ nombre: "Pardos", dias: "Solo Mar", locales: 2 }] });
   });
 
   it("muestra el detalle y avisa si el id no existe", async () => {
     const cliente = await conectar();
     const detalle = await cliente.callTool({ name: "ver_promo", arguments: { id: "bcp-qore-1" } });
-    expect(texto(detalle)).toMatchObject({ condiciones: "Solo martes.", diasTexto: "Solo Mar" });
+    expect(texto(detalle)).toMatchObject({ condiciones: "Solo martes.", diasTexto: "Solo Mar", locales });
     expect((await cliente.callTool({ name: "ver_promo", arguments: { id: "nada" } })).isError).toBe(true);
   });
 
