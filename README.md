@@ -109,7 +109,9 @@ presupuesto de 10 minutos y lo que no alcanzó a intentar se reintenta al día s
 Los valores de la geocodificación se ajustan con variables de entorno (opcionales, con su valor por
 defecto en `apps/scraper/src/config.ts`): `GEO_PRESUPUESTO_MS`, `GEO_DIAS_SALTO`, `GEO_PAUSA_MS`,
 `GEO_LOTE`, `GEO_TIMEOUT_PEDIDO_MS`, `GEO_LIMITE_OVERPASS`, `GEO_OVERPASS_URLS`, `GEO_NOMINATIM_URL`,
-`GEO_UA`. La API y el MCP exponen los locales: `/api/promos` los trae en `locales`, `/api/promos/:id`
+`GEO_UA`. La web tiene un boton **Cerca de mí**: pide la ubicacion del navegador solo al pulsarlo, ordena las promos por la distancia a su sucursal mas cercana (radio de 1, 3, 5 o 10 km) y, si se deniega o no esta disponible, sigue funcionando con el filtro de ciudad. La vista **Mapa** usa MapLibre GL con teselas de OpenFreeMap (sin llaves), con un pin por sucursal, agrupacion al alejarse, un popup con nombre, descuento, dias y enlace a Google Maps, y la ubicacion del usuario cuando se conocio. El script del mapa solo se carga al abrir esa vista. El worker de MapLibre se copia de `node_modules/maplibre-gl/dist/` a `apps/web/public/maplibre/` porque el bundler no resuelve la URL que la libreria deduce: al subir maplibre-gl, volver a copiarlo.
+
+La API y el MCP exponen los locales: `/api/promos` los trae en `locales`, `/api/promos/:id`
 y la herramienta `ver_promo` incluyen los de la promo, y `buscar_promos` devuelve `cantidadLocales`.
 
 ## Desarrollo

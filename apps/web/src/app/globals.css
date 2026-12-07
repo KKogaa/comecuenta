@@ -48,4 +48,35 @@ body {
   .campo select {
     @apply rounded-lg border border-borde bg-fondo px-3 py-2 text-texto outline-none focus:border-acento;
   }
+  .boton {
+    @apply rounded-lg border border-borde bg-fondo px-3 py-2 text-sm font-medium text-texto outline-none hover:border-acento focus-visible:border-acento disabled:cursor-wait disabled:opacity-60;
+  }
+  .boton-activo {
+    @apply border-acento bg-acento text-sobre-acento;
+  }
+}
+
+.mapa-popup {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  max-width: 240px;
+}
+.mapa-popup-descuento {
+  margin-left: 6px;
+  border-radius: 9999px;
+  padding: 0 6px;
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+.mapa-popup-tenue {
+  color: var(--tenue);
+}
+.mapa-ubicacion {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 6px rgb(37 99 235 / 0.25);
 }

@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "**/out/**",
     "**/build/**",
     "**/next-env.d.ts",
+    // Worker de MapLibre copiado tal cual desde node_modules a public/.
+    "**/public/maplibre/**",
   ]),
 ]);
 
