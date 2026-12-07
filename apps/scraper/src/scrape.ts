@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { guardarDatos, leerDatos } from "@comecuenta/core/db";
-import type { Promo } from "@comecuenta/core/tipos";
+import type { Local, Promo } from "@comecuenta/core/tipos";
+import { geocodificar } from "./geocod";
 import { scotiaApp } from "./scotia-app";
 import {
   extraerCondiciones,
@@ -262,7 +263,9 @@ const fuentes = [
   { nombre: "scotiabank", prefijo: "scotia-", traer: scotiabank },
   { nombre: "scotiaApp", prefijo: "scotia-app-", traer: () => scotiaApp(json, process.env.SCOTIA_DNI) },
 ];
-const anteriores = (await leerDatos()).promos;
+const datosPrevios = await leerDatos();
+const anteriores = datosPrevios.promos;
+const localesPrevios = datosPrevios.locales ?? [];
 const promos: Promo[] = [];
 let fallas = 0;
 
@@ -289,4 +292,23 @@ if (fallas === fuentes.length) {
   process.exit(1);
 }
 
-await guardarDatos({ generado: new Date().toISOString(), promos: vigentes });
+// Geocodificacion de locales con OpenStreetMap (Overpass + Nominatim, sin llaves). Con cache entre
+// corridas: solo se buscan las promos nuevas; las que fallan se reintenta recien en la proxima corrida.
+const { locales, pedidosOverpass, pedidosNominatim, promosSinLocal } = await geocodificar(
+  vigentes,
+  anterioresLocales(vigentes),
+  { pausaMs: 2000 },
+);
+const cobertura = vigentes.length ? Math.round(((vigentes.length - promosSinLocal) / vigentes.length) * 100) : 100;
+console.log(
+  `Geocodificacion: ${locales.length} locales, cobertura ${cobertura}% (${promosSinLocal} promos sin locales), ` +
+    `${pedidosOverpass} pedidos Overpass, ${pedidosNominatim} Nominatim`,
+);
+
+await guardarDatos({ generado: new Date().toISOString(), promos: vigentes, locales });
+
+/** Locales de la corrida anterior que siguen vigentes (clave del cache de geocodificacion). */
+function anterioresLocales(promosVigentes: Promo[]): Local[] {
+  const vigentes = new Set(promosVigentes.map((p) => p.id));
+  return localesPrevios.filter((l) => vigentes.has(l.promoId));
+}

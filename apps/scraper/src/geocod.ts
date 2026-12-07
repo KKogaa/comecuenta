@@ -1,0 +1,261 @@
+// Geocodificacion de locales con OpenStreetMap, sin llaves ni costos:
+// - Overpass API busca todas las sucursales en Peru cuyo nombre o marca calza con la promo
+//   (amenity restaurant|fast_food|cafe|bar).
+// - Nominatim (max 1 pedido/segundo, sin reintentos) como respaldo para lugares puntuales.
+// `geocodificar` orquesta con cache por promo; lo demas es puro y esta probado con fetch simulado.
+import type { Local, Promo } from "@comecuenta/core/tipos";
+
+export const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+export const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+
+// Politica de uso de Overpass/Nominatim: User-Agent que identifica la app y su repo.
+export const UA = "comecuenta/0.1 (https://github.com/KKogaa/comecuenta)";
+
+const AMENITIES = "restaurant|fast_food|cafe|bar";
+
+/** Fetch inyectable para poder probar sin red: cuerpo POST o nada, con headers dados. */
+export type Pedir = (
+  url: string,
+  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+) => Promise<{ ok: boolean; status: number; cuerpo: string }>;
+
+// --- Overpass ------------------------------------------------------------------------------
+
+/** Escapa un nombre para usarlo dentro de la regex de Overpass. */
+export function escaparRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+}
+
+/** Consulta Overpass que trae los locales de comida en Peru cuyo nombre o marca calza con alguno de los
+ * nombres dados (una consulta por lote, para no saturar el servicio). */
+export function consultaOverpass(nombres: string[]): string {
+  const filtros = nombres
+    .map((nombre) => {
+      const patron = escaparRegex(nombre);
+      return [
+        `  nwr["name"~"${patron}",i]["amenity"~"^(${AMENITIES})$"](area.pe);`,
+        `  nwr["brand"~"${patron}",i]["amenity"~"^(${AMENITIES})$"](area.pe);`,
+      ].join("\n");
+    })
+    .join("\n");
+  return `[out:json][timeout:60];\narea["ISO3166-1"="PE"]->.pe;\n(\n${filtros}\n);\nout center tags 600;\n`;
+}
+
+export interface ElementoOsm {
+  type: "node" | "way" | "relation";
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat?: number; lng?: number };
+  tags?: Record<string, string>;
+}
+
+/** Direccion legible de los tags de OSM, si los hay. */
+export function direccionDeTags(tags: Record<string, string> | undefined): string {
+  if (!tags) return "";
+  const partes = [
+    [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(" "),
+    tags["addr:district"] ?? tags["addr:suburb"] ?? null,
+    tags["addr:city"] ?? null,
+  ].filter((p): p is string => Boolean(p && p.trim()));
+  return partes.join(", ");
+}
+
+const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** True si el lugar calza con el nombre de la promo (por token y umbral). */
+export function calzaNombre(nombrePromo: string, nombreLugar: string): boolean {
+  const significantes = (s: string) =>
+    new Set(
+      sinTildes(s)
+        .split(/[^a-z0-9ñ]+/)
+        .filter((t) => t.length > 2 && !["sac", "srl", "sa", "eirl", "the"].includes(t)),
+    );
+  const quiere = significantes(nombrePromo);
+  if (quiere.size === 0) return false;
+  let aciertos = 0;
+  for (const t of significantes(nombreLugar)) if (quiere.has(t)) aciertos++;
+  return aciertos / quiere.size >= 0.4;
+}
+
+/** Elementos Overpass -> locales de la promo, descartando los que no calzan o no tienen coordenadas. */
+export function elementosALocales(promoId: string, nombrePromo: string, elementos: ElementoOsm[]): Local[] {
+  return elementos
+    .map((e) => elementoALocal(promoId, nombrePromo, e))
+    .filter((l): l is Local => l !== null)
+    .filter((l) => calzaNombre(nombrePromo, l.nombre));
+}
+
+// --- Nominatim -----------------------------------------------------------------------------
+
+export interface ResultadoNominatim {
+  lat: string;
+  lon: string;
+  display_name: string;
+  osm_type?: string;
+  osm_id?: number;
+  name?: string;
+}
+
+/** Consulta de Nominatim para una promo y su ciudad (si tiene una sola). */
+export function consultaNominatim(nombre: string, ciudad: string): string {
+  const q = [nombre, ciudad, "Perú"].filter(Boolean).join(", ");
+  return `${NOMINATIM_URL}?q=${encodeURIComponent(q)}&format=jsonv2&limit=1&addressdetails=0`;
+}
+
+/** Resultado de Nominatim -> local de la promo, si calza. */
+export function resultadoALocal(promoId: string, nombrePromo: string, r: ResultadoNominatim): Local | null {
+  const nombre = r.name ?? r.display_name.split(",")[0];
+  if (!calzaNombre(nombrePromo, `${nombre} ${r.display_name}`)) return null;
+  return {
+    promoId,
+    nombre,
+    direccion: r.display_name,
+    lat: Number(r.lat),
+    lng: Number(r.lon),
+    placeId: r.osm_type && r.osm_id !== undefined ? `${r.osm_type}/${r.osm_id}` : `nominatim/${r.lat},${r.lon}`,
+  };
+}
+
+// --- Orquestacion --------------------------------------------------------------------------
+
+export interface OpcionesGeocod {
+  pedir?: Pedir;
+  /** Nombres de promos por consulta Overpass (lote). */
+  lote?: number;
+  /** Pausa entre consultas Overpass (ms). */
+  pausaMs?: number;
+}
+
+async function pedirJson<T>(
+  url: string,
+  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+  pedir: Pedir,
+): Promise<T> {
+  const res = await pedir(url, { ...opciones, headers: { "User-Agent": UA, ...opciones.headers } });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return JSON.parse(res.cuerpo) as T;
+}
+
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Busca los locales de cada promo con Overpass (varias promos por consulta) y, si no hay calce, un
+ * lugar puntual con Nominatim (max 1 pedido/segundo). Reusa los locales ya conocidos (cache entre
+ * corridas). Una consulta que falla deja a esas promos sin locales hasta la proxima corrida; nunca
+ * se reintenta.
+ */
+export async function geocodificar(
+  promos: Promo[],
+  locales: Local[],
+  opciones: OpcionesGeocod = {},
+): Promise<{ locales: Local[]; pedidosOverpass: number; pedidosNominatim: number; promosSinLocal: number }> {
+  const pedir = opciones.pedir ?? pedirHttp;
+  const lote = opciones.lote ?? 15;
+  const porPromo = new Map<string, Local[]>();
+  for (const l of locales) {
+    const lista = porPromo.get(l.promoId) ?? [];
+    lista.push(l);
+    porPromo.set(l.promoId, lista);
+  }
+
+  const acumulados = [...locales];
+  let pedidosOverpass = 0;
+  let pedidosNominatim = 0;
+  let ultimoNominatim = 0;
+
+  const pendientes = promos.filter((p) => !porPromo.has(p.id));
+
+  for (let i = 0; i < pendientes.length; i += lote) {
+    const grupo = pendientes.slice(i, i + lote);
+    try {
+      const { elements } = await pedirJson<{ elements: ElementoOsm[] }>(
+        OVERPASS_URL,
+        { metodo: "POST", cuerpo: `data=${encodeURIComponent(consultaOverpass(grupo.map((p) => p.nombre)))}` },
+        pedir,
+      );
+      pedidosOverpass++;
+      // Un elemento puede calzar con varias promos (la misma cadena en BCP y Scotiabank).
+      const nuevos = new Map<string, Local[]>();
+      for (const e of elements) {
+        for (const p of grupo) {
+          if (!calzaNombre(p.nombre, e.tags?.name ?? e.tags?.brand ?? "")) continue;
+          const l = elementoALocal(p.id, p.nombre, e);
+          if (!l) continue;
+          const lista = nuevos.get(p.id) ?? [];
+          lista.push(l);
+          nuevos.set(p.id, lista);
+        }
+      }
+      for (const [id, lista] of nuevos) porPromo.set(id, lista);
+    } catch {
+      // Sin reintentos: estas promos quedan sin locales hasta la proxima corrida.
+    }
+    if (opciones.pausaMs) await dormir(opciones.pausaMs);
+
+    // Respaldo puntual con Nominatim solo cuando Overpass no trajo nada para la promo.
+    for (const p of grupo) {
+      if (porPromo.has(p.id)) continue;
+      const ciudad = p.ciudades.length === 1 ? p.ciudades[0] : "";
+      try {
+        // Politica de Nominatim: a lo mas 1 pedido por segundo.
+        const espera = 1000 - (Date.now() - ultimoNominatim);
+        if (espera > 0) await dormir(espera);
+        ultimoNominatim = Date.now();
+        const resultados = await pedirJson<ResultadoNominatim[]>(consultaNominatim(p.nombre, ciudad), {}, pedir);
+        pedidosNominatim++;
+        const local = resultados.length > 0 ? resultadoALocal(p.id, p.nombre, resultados[0]) : null;
+        if (local) porPromo.set(p.id, [local]);
+      } catch {
+        // Sin reintentos.
+      }
+    }
+  }
+
+  for (const p of pendientes) {
+    acumulados.push(...(porPromo.get(p.id) ?? []));
+  }
+
+  const conLocal = new Set(acumulados.map((l) => l.promoId));
+  return {
+    locales: acumulados,
+    pedidosOverpass,
+    pedidosNominatim,
+    promosSinLocal: promos.filter((p) => !conLocal.has(p.id)).length,
+  };
+}
+
+/** Un elemento Osm -> local de la promo, si tiene coordenadas. */
+function elementoALocal(promoId: string, nombrePromo: string, e: ElementoOsm): Local | null {
+  const lat = e.lat ?? e.center?.lat;
+  const lng = e.lon ?? e.center?.lng;
+  if (lat === undefined || lng === undefined) return null;
+  return {
+    promoId,
+    nombre: e.tags?.name ?? e.tags?.brand ?? nombrePromo,
+    direccion: direccionDeTags(e.tags),
+    lat,
+    lng,
+    placeId: `${e.type}/${e.id}`,
+  };
+}
+
+/** Pedir real con fetch (Node 22). */
+export async function pedirHttp(
+  url: string,
+  opciones: { metodo?: "GET" | "POST"; cuerpo?: string; headers?: Record<string, string> },
+): Promise<{ ok: boolean; status: number; cuerpo: string }> {
+  try {
+    const res = await fetch(url, {
+      method: opciones.metodo ?? "GET",
+      headers: {
+        ...opciones.headers,
+        ...(opciones.metodo === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
+      },
+      body: opciones.cuerpo,
+    });
+    return { ok: res.ok, status: res.status, cuerpo: await res.text() };
+  } catch {
+    return { ok: false, status: 0, cuerpo: "" };
+  }
+}

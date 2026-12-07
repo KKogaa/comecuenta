@@ -1,0 +1,170 @@
+// Pruebas del geocodificador de locales: todo con fetch simulado, cero llamadas reales a OSM.
+import { describe, expect, it } from "vitest";
+import type { Promo } from "@comecuenta/core/tipos";
+import {
+  calzaNombre,
+  consultaNominatim,
+  consultaOverpass,
+  elementosALocales,
+  escaparRegex,
+  geocodificar,
+  resultadoALocal,
+  type ElementoOsm,
+  type Pedir,
+  type ResultadoNominatim,
+} from "../geocod";
+
+const promo = (id: string, nombre: string, ciudades: string[] = []): Promo =>
+  ({ id, banco: "BCP", programa: "QORE Cuenta Sueldo", nombre, descuento: "50%", porcentaje: 50, ciudades,
+     dias: null, topeSoles: null, nivelesQore: null, requisito: "", soloCredito: false, condiciones: "",
+     vigenteHasta: null, url: null, imagen: null });
+
+const elemento = (type: ElementoOsm["type"], id: number, nombre: string): ElementoOsm => ({
+  type,
+  id,
+  lat: -12.1,
+  lon: -77.0,
+  tags: { name: nombre, amenity: "restaurant", "addr:street": "Av. Larco", "addr:city": "Lima" },
+});
+
+const nominatim = (nombre: string, osmType = "node", osmId = 9): ResultadoNominatim => ({
+  lat: "-12.05",
+  lon: "-77.04",
+  display_name: `${nombre}, Av. Arequipa 200, Lima`,
+  osm_type: osmType,
+  osm_id: osmId,
+  name: nombre,
+});
+
+describe("calzaNombre", () => {
+  it("acepta el mismo nombre con extras", () => {
+    expect(calzaNombre("Pardos Chicken", "Pardos Chicken - Miraflores")).toBe(true);
+  });
+
+  it("descarta un lugar de otro restaurante", () => {
+    expect(calzaNombre("Pardos Chicken", "KFC Miraflores")).toBe(false);
+  });
+
+  it("ignora razones sociales y tildes", () => {
+    expect(calzaNombre("Café Aroma EIRL", "Cafe Aroma")).toBe(true);
+  });
+});
+
+describe("consultaOverpass", () => {
+  it("busca por nombre y marca de cada promo del lote en restaurantes de Peru", () => {
+    const q = consultaOverpass(["Norky's", "La Lucha"]);
+    expect(q).toContain('nwr["name"~"Norky\'s",i]["amenity"~"^(restaurant|fast_food|cafe|bar)$"]');
+    expect(q).toContain('nwr["brand"~"La Lucha",i]');
+    expect(q).toContain('area["ISO3166-1"="PE"]');
+    // Dos promos -> cuatro filtros (nombre y marca por cada una).
+    expect(q.match(/nwr\[/g)?.length).toBe(4);
+  });
+
+  it("escapa los caracteres especiales de regex", () => {
+    expect(escaparRegex("La (P).*")).toBe("La \\(P\\)\\.\\*");
+  });
+});
+
+describe("elementosALocales", () => {
+  it("convierte elementos validos (con centro para ways) y descarta los que no calzan", () => {
+    const way: ElementoOsm = { type: "way", id: 5, center: { lat: -12.2, lng: -77.1 }, tags: { name: "La Lucha San Isidro" } };
+    const locales = elementosALocales("p1", "La Lucha", [
+      elemento("node", 1, "La Lucha - Miraflores"),
+      { type: "node", id: 2, lat: -12.1, lon: -77.0, tags: { name: "Comida Distinta" } },
+      way,
+    ]);
+    expect(locales.map((l) => l.placeId)).toEqual(["node/1", "way/5"]);
+    expect(locales[0]).toMatchObject({
+      promoId: "p1",
+      nombre: "La Lucha - Miraflores",
+      direccion: "Av. Larco, Lima",
+      lat: -12.1,
+      lng: -77.0,
+    });
+    expect(locales[1]).toMatchObject({ nombre: "La Lucha San Isidro", direccion: "", lat: -12.2, lng: -77.1 });
+  });
+});
+
+describe("resultadoALocal", () => {
+  it("convierte un resultado que calza y descarta uno de otro negocio", () => {
+    expect(resultadoALocal("p1", "La Lucha", nominatim("La Lucha"))).toMatchObject({
+      promoId: "p1",
+      nombre: "La Lucha",
+      placeId: "node/9",
+      lat: -12.05,
+      lng: -77.04,
+    });
+    expect(resultadoALocal("p1", "La Lucha", nominatim("El Restaurante De Juan"))).toBeNull();
+  });
+});
+
+describe("consultaNominatim", () => {
+  it("une nombre, ciudad y Peru", () => {
+    expect(consultaNominatim("La Lucha", "Lima")).toBe(
+      "https://nominatim.openstreetmap.org/search?q=La%20Lucha%2C%20Lima%2C%20Per%C3%BA&format=jsonv2&limit=1&addressdetails=0",
+    );
+    expect(consultaNominatim("Norky's", "")).toContain("q=Norky's%2C%20Per%C3%BA");
+  });
+});
+
+describe("geocodificar", () => {
+  it("usa Overpass, cachea promos ya geocodificadas y registra los pedidos", async () => {
+    const urls: string[] = [];
+    const pedir: Pedir = async (url, opciones) => {
+      urls.push(opciones.metodo === "POST" ? "overpass" : url.split("?")[0]);
+      return { ok: true, status: 200, cuerpo: JSON.stringify({ elements: [elemento("node", 1, "La Lucha")] }) };
+    };
+    const cacheado = { promoId: "vieja", nombre: "Norky's", direccion: "", lat: 1, lng: 2, placeId: "node/8" };
+    const r = await geocodificar(
+      [promo("nueva", "La Lucha"), promo("vieja", "Norky's")],
+      [cacheado],
+      { pedir },
+    );
+    // Solo busca la promo nueva; la vieja sale del cache y no genera pedidos.
+    expect(urls).toEqual(["overpass"]);
+    expect(r.pedidosOverpass).toBe(1);
+    expect(r.pedidosNominatim).toBe(0);
+    expect(r.locales).toEqual([cacheado, expect.objectContaining({ promoId: "nueva", placeId: "node/1" })]);
+    expect(r.promosSinLocal).toBe(0);
+  });
+
+  it("cae a Nominatim cuando Overpass no trae calces, con la ciudad si es unica", async () => {
+    const consultasNominatim: string[] = [];
+    const pedir: Pedir = async (url, opciones) => {
+      if (opciones.metodo === "POST") return { ok: true, status: 200, cuerpo: '{"elements":[]}' };
+      consultasNominatim.push(url);
+      return { ok: true, status: 200, cuerpo: JSON.stringify([nominatim("La Lucha")]) };
+    };
+    const r = await geocodificar([promo("p", "La Lucha", ["Lima"])], [], { pedir });
+    expect(r.pedidosOverpass).toBe(1);
+    expect(r.pedidosNominatim).toBe(1);
+    expect(consultasNominatim[0]).toContain("q=La%20Lucha%2C%20Lima%2C%20Per%C3%BA");
+    expect(r.locales).toHaveLength(1);
+    expect(r.promosSinLocal).toBe(0);
+  });
+
+  it("sin calce en ningun lado la promo queda sin locales y no reintenta", async () => {
+    const pedidos: string[] = [];
+    const pedir: Pedir = async (_url, opciones) => {
+      pedidos.push(opciones.metodo === "POST" ? "overpass" : "nominatim");
+      return { ok: true, status: 200, cuerpo: opciones.metodo === "POST" ? '{"elements":[]}' : "[]" };
+    };
+    const r = await geocodificar([promo("p", "Negocio Desconocido", ["Lima"])], [], { pedir });
+    expect(pedidos).toEqual(["overpass", "nominatim"]);
+    expect(r.locales).toEqual([]);
+    expect(r.promosSinLocal).toBe(1);
+  });
+
+  it("un pedido que falla deja a la promo sin locales, sin reintentos", async () => {
+    let pedidos = 0;
+    const pedir: Pedir = async () => {
+      pedidos++;
+      return { ok: false, status: 429, cuerpo: "" };
+    };
+    const r = await geocodificar([promo("p", "La Lucha")], [], { pedir });
+    // Overpass y Nominatim, uno cada uno, sin reintentos.
+    expect(pedidos).toBe(2);
+    expect(r.locales).toEqual([]);
+    expect(r.promosSinLocal).toBe(1);
+  });
+});

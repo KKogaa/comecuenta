@@ -92,6 +92,19 @@ Para configurar el secreto en GitHub Actions: `gh secret set SCOTIA_DNI` (sin pe
 Para usar Turso en vez del archivo local basta con definir `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`.
 Para mirar los datos: `sqlite3 data/promos.db "SELECT nombre, descuento FROM promos LIMIT 10"`.
 
+### Locales y geocodificación (OpenStreetMap)
+
+Cada local (sucursal) de cada promo se geocodifica gratis con OpenStreetMap y se guarda en la tabla
+`locales` (lat, lng, dirección, id OSM): Overpass API busca todas las sucursales en Perú cuyo nombre o
+marca calza con la promo (restaurant/fast_food/cafe/bar) y Nominatim es el respaldo para lugares
+puntuales (máximo 1 pedido/segundo, sin reintentos). Ambos servicios son keyless y se usan con el
+User-Agent `comecuenta/0.1 (https://github.com/KKogaa/comecuenta)` respetando sus políticas de uso.
+
+El cache es por promo: una promo ya geocodificada no se vuelve a buscar, así que la corrida diaria solo
+consulta las promos nuevas o renombradas. No todas las promos calzan (algunos nombres de banco no
+existen en OSM): el scrape registra la cobertura (% de promos con al menos un local). El mapa de la web
+usa MapLibre GL con tiles de OpenFreeMap, también sin llaves.
+
 ## Desarrollo
 
 ```bash
